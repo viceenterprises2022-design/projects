@@ -166,14 +166,61 @@ function groups(m: Map<string, StatAcc>) {
 
 export const ANALYTICS_TIERS = [0, 1, 2, 3, 4] as const;
 
+// ---------------------------------------------------------------------------
+// Daily P&L buckets for the /console calendar heatmap.
+//
+// One row per (IST trading day, tier, asset, side). The browser sums rows to
+// answer any filter combination (segment, symbol, side, date range) without a
+// round trip, so the payload is O(days x tiers x assets x sides) and stays a
+// few hundred KB even after a year, independent of trade count.
+// Days are IST calendar days: the desk, its clients and its reports run on IST.
+// ---------------------------------------------------------------------------
+
+export type DailyRow = [
+  day: string,      // YYYY-MM-DD in IST
+  level: number,    // 0 legacy, 1..4
+  asset: string,
+  side: string,
+  pnl: number,      // realised, rounded to cents
+  n: number,
+  wins: number,
+  volume: number,   // size x entry price
+];
+
+const IST_MS = 330 * 60_000;
+export const istDay = (ms: number): string => new Date(ms + IST_MS).toISOString().slice(0, 10);
+
+class DailyAcc {
+  private m = new Map<string, DailyRow>();
+
+  push(t: TradeRow): void {
+    const day = istDay(t.createdAt);
+    const k = `${day}|${t.level}|${t.asset}|${t.side}`;
+    let r = this.m.get(k);
+    if (!r) { r = [day, t.level, t.asset, t.side, 0, 0, 0, 0]; this.m.set(k, r); }
+    r[4] += t.pnl;
+    r[5] += 1;
+    if (t.outcome === 'WIN') r[6] += 1;
+    r[7] += t.size * t.entryPrice;
+  }
+
+  result(): DailyRow[] {
+    return [...this.m.values()]
+      .map(r => [r[0], r[1], r[2], r[3], Math.round(r[4] * 100) / 100, r[5], r[6], Math.round(r[7] * 100) / 100] as DailyRow)
+      .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  }
+}
+
 export class AnalyticsAccumulator {
   private tiers = new Map<number, TierAcc>(ANALYTICS_TIERS.map(l => [l, new TierAcc()]));
+  readonly daily = new DailyAcc();
   rows = 0;
 
   // Rows MUST arrive in chronological order (created_at, id). Streaks, drawdown
   // and the curve are sequence-dependent.
   push(t: TradeRow): void {
     this.rows++;
+    this.daily.push(t);
     this.tiers.get(0)!.push(t);
     // Legacy level-0 rows count only in ALL. Guard explicitly: key 0 IS the
     // ALL bucket, so a bare tiers.get(t.level) would double-count them.
@@ -183,4 +230,8 @@ export class AnalyticsAccumulator {
   result(): Record<string, TierView> {
     return Object.fromEntries([...this.tiers.entries()].map(([l, acc]) => [String(l), acc.result()]));
   }
+}
+
+export function dailyRows(acc: AnalyticsAccumulator): DailyRow[] {
+  return acc.daily.result();
 }

@@ -1,15 +1,6 @@
-import { getSessionInfo } from "@/lib/authz"
-import { redirect } from "next/navigation"
-import AnalyticsClient from "../admin/analytics/AnalyticsClient"
-import "../demo/demo.css"
+import { permanentRedirect } from "next/navigation"
 
-export const dynamic = "force-dynamic"
-
-// Strategy analytics for every approved viewer. Same component the owner
-// route renders; owners additionally get the Ledger Explorer link.
-export default async function AnalyticsPage() {
-  const { user, isOwner, canView } = await getSessionInfo()
-  if (!user) redirect("/login")
-  if (!canView) redirect("/demo")
-  return <AnalyticsClient isOwner={isOwner} />
+// Renamed to /console. Permanent redirect keeps old bookmarks and links working.
+export default function AnalyticsPage() {
+  permanentRedirect("/console")
 }

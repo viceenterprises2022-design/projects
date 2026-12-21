@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import ThemeToggle from '../../ThemeToggle';
 import StatCard from '../StatCard';
+import PnlCalendar, { type DailyRow } from '../../console/PnlCalendar';
 import { fmtUsd, fmtSigned, fmtUsdC, fmtSignedC, fmtPctC, pct, int, fmtPf, pfOk } from '@/lib/format';
 
 // Strategy analytics, visible to every approved viewer. ONE fetch on load.
@@ -27,7 +28,7 @@ type TierView = {
   curve: CurvePoint[];
   curveSampled: boolean;
 };
-type Payload = { tiers: Record<string, TierView>; totalRows: number; levels: any };
+type Payload = { tiers: Record<string, TierView>; daily: DailyRow[]; totalRows: number; levels: any };
 
 const TIERS = [
   { key: 0, label: 'ALL TIERS' },
@@ -160,8 +161,8 @@ export default function AnalyticsClient({ isOwner = false }: { isOwner?: boolean
           <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
             <span className="f-brand-mark" style={{ width: 40, height: 40, fontSize: 17, borderRadius: 13 }}>P</span>
             <div>
-              <div className="f-serif-grad" style={{ fontSize: 22 }}>Strategy Analytics</div>
-              <div className="f-kicker">COMPUTED FROM ONE LEDGER SNAPSHOT · NO POLLING</div>
+              <div className="f-serif-grad" style={{ fontSize: 22 }}>Console</div>
+              <div className="f-kicker">DAILY P&amp;L AND STRATEGY ANALYTICS · ONE LEDGER SNAPSHOT · NO POLLING</div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -181,6 +182,8 @@ export default function AnalyticsClient({ isOwner = false }: { isOwner?: boolean
         </div>
 
         {error && <div className="f-panel"><div className="f-empty" style={{ color: 'var(--oxide)' }}>{error}</div></div>}
+
+        {data && <PnlCalendar daily={data.daily ?? []} levels={data.levels} />}
 
         {view && s && (
           <>
