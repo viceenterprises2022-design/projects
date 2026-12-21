@@ -305,6 +305,9 @@ export const customers = sqliteTable('customers', {
   notes: text('notes'),
   createdBy: text('created_by').notNull(),
   createdAt: integer('created_at').notNull(),
+  isDemo: integer('is_demo').notNull().default(0), // 1 = demo record: no sync, no weekly run, no enforcement
+  pauseReason: text('pause_reason'), // 'ENFORCEMENT:…' when paused for an overdue fee, else owner note
+  minFeeMicro: integer('min_fee_micro').notNull().default(0), // weekly fee below this carries to next week
 });
 
 // Rate history. A change applies to events after effectiveAt only.
@@ -366,4 +369,88 @@ export const feeEvents = sqliteTable('fee_events', {
   note: text('note'),
   createdBy: text('created_by').notNull(),
   createdAt: integer('created_at').notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// Weekly withdraw system (migration 0024). Integer micro-USDT throughout.
+// ---------------------------------------------------------------------------
+
+export const withdrawAccounts = sqliteTable('withdraw_accounts', {
+  customerId: text('customer_id').primaryKey(),
+  capitalMicro: integer('capital_micro').notNull(),
+  outstandingMicro: integer('outstanding_micro').notNull().default(0),
+  version: integer('version').notNull().default(0),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const weeklySettlements = sqliteTable('weekly_settlements', {
+  id: text('id').primaryKey(),
+  customerId: text('customer_id').notNull(),
+  periodStart: integer('period_start').notNull(),
+  periodEnd: integer('period_end').notNull(),
+  // NO_PROFIT | BELOW_MIN | INVOICED | PARTIAL | PAID | WAIVED | SYNC_FAILED
+  status: text('status').notNull(),
+  pctBps: integer('pct_bps').notNull(),
+  balanceMicro: integer('balance_micro'),
+  capitalBeforeMicro: integer('capital_before_micro').notNull(),
+  outstandingBeforeMicro: integer('outstanding_before_micro').notNull(),
+  profitMicro: integer('profit_micro').notNull().default(0),
+  cutoffFeeMicro: integer('cutoff_fee_micro').notNull().default(0),
+  withdrawalFeeMicro: integer('withdrawal_fee_micro').notNull().default(0),
+  carriedMicro: integer('carried_micro').notNull().default(0),
+  feeMicro: integer('fee_micro').notNull().default(0),
+  paidMicro: integer('paid_micro').notNull().default(0),
+  waivedMicro: integer('waived_micro').notNull().default(0),
+  dueAt: integer('due_at').notNull(),
+  closedAt: integer('closed_at'),
+  note: text('note'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+export const withdrawLedger = sqliteTable('withdraw_ledger', {
+  id: text('id').primaryKey(),
+  customerId: text('customer_id').notNull(),
+  // opening | deposit | withdrawal | weekly | payment_trc20 | payment_venue | waiver
+  kind: text('kind').notNull(),
+  ref: text('ref').notNull(),
+  settlementId: text('settlement_id'),
+  amountMicro: integer('amount_micro').notNull().default(0),
+  balanceMicro: integer('balance_micro'),
+  profitMicro: integer('profit_micro'),
+  feeMicro: integer('fee_micro').notNull().default(0),
+  pctBps: integer('pct_bps'),
+  capitalBeforeMicro: integer('capital_before_micro').notNull(),
+  outstandingBeforeMicro: integer('outstanding_before_micro').notNull(),
+  capitalAfterMicro: integer('capital_after_micro').notNull(),
+  outstandingAfterMicro: integer('outstanding_after_micro').notNull(),
+  estimated: integer('estimated').notNull().default(0),
+  note: text('note'),
+  occurredAt: integer('occurred_at').notNull(),
+  createdBy: text('created_by').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const feePayments = sqliteTable('fee_payments', {
+  id: text('id').primaryKey(),
+  customerId: text('customer_id').notNull(),
+  network: text('network').notNull().default('TRC20'),
+  txHash: text('tx_hash').notNull(),
+  amountMicro: integer('amount_micro').notNull().default(0),
+  fromAddress: text('from_address'),
+  toAddress: text('to_address'),
+  status: text('status').notNull(), // pending | verified | rejected | manual | demo
+  reason: text('reason'),
+  submittedBy: text('submitted_by').notNull(),
+  verifiedAt: integer('verified_at'),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const withdrawAudit = sqliteTable('withdraw_audit', {
+  id: text('id').primaryKey(),
+  actor: text('actor').notNull(),
+  action: text('action').notNull(),
+  customerId: text('customer_id'),
+  payload: text('payload'),
+  at: integer('at').notNull(),
 });

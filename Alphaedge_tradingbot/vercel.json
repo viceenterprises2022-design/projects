@@ -7,6 +7,14 @@
     {
       "path": "/api/cron/wallet-sync",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/weekly-settlement",
+      "schedule": "0 19 * * 0"
+    },
+    {
+      "path": "/api/cron/withdraw-enforcement",
+      "schedule": "15 * * * *"
     }
   ],
   "installCommand": "npm install"

@@ -169,6 +169,13 @@
       "when": 1792915200000,
       "tag": "0023_customers_profit_share",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1797840000000,
+      "tag": "0024_weekly_withdraw",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,9 @@ import {
   type FlowKind,
 } from './hyperliquid-info';
 import { AnalyticsAccumulator, type TradeRow } from './analytics';
+import { withdrawAccounts, withdrawLedger } from '@/db/schema';
+import { floatToMicro, toMicro } from './withdraw/engine';
+import { opsForFlow, getAccount } from './withdraw/service';
 
 // Customer onboarding, wallet sync and fee bookkeeping. Read-only towards the
 // venue: nothing here can move customer funds (HLD §4.5).
@@ -28,7 +31,7 @@ export type CustomerStateRow = typeof customerState.$inferSelect;
 
 export async function createCustomer(input: {
   name: unknown; email: unknown; walletAddress: unknown; profitSharePct: unknown;
-  initialCapital?: unknown; notes?: unknown;
+  initialCapital?: unknown; notes?: unknown; minFee?: unknown;
 }, actor: string): Promise<Customer> {
   const name = String(input.name ?? '').trim();
   const email = String(input.email ?? '').trim().toLowerCase();
@@ -57,13 +60,22 @@ export async function createCustomer(input: {
     id: uid(), userId: linked[0]?.id ?? null, name, email, walletAddress, venue: 'hyperliquid',
     profitSharePct: pct, status: 'active', initialCapital, syncFrom: now,
     notes: input.notes ? String(input.notes).slice(0, 2000) : null, createdBy: actor, createdAt: now,
+    isDemo: 0, pauseReason: null,
+    minFeeMicro: input.minFee === undefined || input.minFee === null || String(input.minFee).trim() === '' ? 0 : toMicro(input.minFee),
   };
+  const capitalMicro = floatToMicro(initialCapital);
   await db.batch([
     db.insert(customers).values(row),
     db.insert(customerRateChanges).values({ id: uid(), customerId: row.id, pct, effectiveAt: now, setBy: actor }),
     db.insert(customerState).values({
       customerId: row.id, capitalBasis: initialCapital, outstandingFee: 0,
       lastBalance: bal.total, lastSyncedAt: now, lastLedgerTime: now, lastError: null, syncLockUntil: null,
+    }),
+    db.insert(withdrawAccounts).values({ customerId: row.id, capitalMicro, outstandingMicro: 0, version: 0, updatedAt: now }),
+    db.insert(withdrawLedger).values({
+      id: uid(), customerId: row.id, kind: 'opening', ref: 'onboarding', amountMicro: capitalMicro, balanceMicro: floatToMicro(bal.total),
+      pctBps: Math.round(pct * 100), capitalBeforeMicro: 0, outstandingBeforeMicro: 0, capitalAfterMicro: capitalMicro,
+      outstandingAfterMicro: 0, note: `Onboarded at ${pct}% profit share`, occurredAt: now, createdBy: actor, createdAt: now,
     }),
   ]);
   return row;
@@ -124,7 +136,7 @@ export async function recordManualFee(id: string, kind: 'manual_payment' | 'waiv
 // Sync
 // ---------------------------------------------------------------------------
 
-async function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+export async function withLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
   const now = Date.now();
   const res = await db.update(customerState).set({ syncLockUntil: now + LOCK_MS })
     .where(and(eq(customerState.customerId, id), or(isNull(customerState.syncLockUntil), lt(customerState.syncLockUntil, now))));
@@ -161,6 +173,10 @@ export type SyncResult = { customerId: string; newFlows: number; processed: numb
 export async function syncCustomer(id: string): Promise<SyncResult> {
   const c = await getCustomer(id);
   if (!c) throw new Error('Customer not found');
+  if (c.isDemo) {
+    const st = await getState(id);
+    return { customerId: id, newFlows: 0, processed: 0, feesCrystallised: 0, balance: st?.lastBalance ?? 0 };
+  }
   return withLock(id, async () => {
     const st0 = await getState(id);
     if (!st0) throw new Error('Customer state missing');
@@ -189,61 +205,42 @@ export async function syncCustomer(id: string): Promise<SyncResult> {
         .where(and(eq(walletFlows.customerId, id), isNull(walletFlows.processedAt)))
         .orderBy(asc(walletFlows.occurredAt), asc(walletFlows.id));
 
-      let state: FeeState = { capitalBasis: st0.capitalBasis, outstandingFee: st0.outstandingFee };
-      let fees = 0;
+      // Weekly withdraw engine (micro-USDT). Each flow's state change, ledger
+      // row, invoice allocation and processed marker commit in one batch.
+      let state = await getAccount(id);
+      let feesMicro = 0;
       for (let i = 0; i < pending.length; i++) {
         const f = pending[i];
         const kind = f.kind as FlowKind;
-        const before = state;
-        let r: ReturnType<typeof applyEvent> | null = null;
         let balanceBefore: number | null = null;
-        let pct: number | null = null;
-
-        if (isInflow(kind)) {
-          r = applyEvent(state, { kind: 'deposit', amount: f.amount });
-        } else if (kind === 'fee_payment') {
-          r = applyEvent(state, { kind: 'fee_payment', amount: f.amount });
-        } else if (kind === 'withdrawal' || kind === 'transfer_out') {
+        if (kind === 'withdrawal' || kind === 'transfer_out') {
+          // Balance at the moment of the withdrawal = balance now + every
+          // outflow since (inclusive) - every inflow since.
           let delta = 0;
           for (let j = i; j < pending.length; j++) {
             const g = pending[j];
             if (isOutflow(g.kind as FlowKind)) delta += g.amount;
             else if (isInflow(g.kind as FlowKind)) delta -= g.amount;
           }
-          balanceBefore = cents(bal.total + delta);
-          pct = await pctAt(id, f.occurredAt, c.profitSharePct);
-          r = applyEvent(state, { kind: 'withdrawal', amount: f.amount, balanceBefore, pct });
+          balanceBefore = bal.total + delta;
         }
-
+        const r = await opsForFlow(id, c.profitSharePct, state, {
+          id: f.id, kind, amount: f.amount, occurredAt: f.occurredAt, balanceBefore,
+        }, now);
         const ops: any[] = [db.update(walletFlows).set({ processedAt: now }).where(eq(walletFlows.id, f.id))];
-        if (r) {
-          state = r.state;
-          ops.push(db.update(customerState).set({ capitalBasis: state.capitalBasis, outstandingFee: state.outstandingFee })
-            .where(eq(customerState.customerId, id)));
-          const isWithdrawal = kind === 'withdrawal' || kind === 'transfer_out';
-          if (isWithdrawal || kind === 'fee_payment') {
-            fees += r.record.fee;
-            const gapMin = Math.round((now - f.occurredAt) / 60_000);
-            ops.push(db.insert(feeEvents).values({
-              id: uid(), customerId: id, flowId: f.id, kind: isWithdrawal ? 'crystallisation' : 'payment',
-              balanceBefore, capitalBefore: before.capitalBasis, outstandingBefore: before.outstandingFee,
-              profit: isWithdrawal ? r.record.profit : null, pct,
-              fee: r.record.fee, amount: isWithdrawal ? f.amount : r.record.appliedToFee,
-              capitalAfter: state.capitalBasis, outstandingAfter: state.outstandingFee,
-              estimated: isWithdrawal ? 1 : 0,
-              note: isWithdrawal
-                ? `Balance at withdrawal reconstructed from balance ${gapMin} min later`
-                : r.record.excess > 0 ? `Overpaid by ${r.record.excess.toFixed(2)}; excess treated as an outflow` : null,
-              createdBy: 'sync', createdAt: now,
-            }).onConflictDoNothing());
-          }
+        if (r.ops.length) {
+          state = { ...state, ...r.state };
+          feesMicro += r.fee;
+          ops.push(db.update(withdrawAccounts).set({ capitalMicro: r.state.capital, outstandingMicro: r.state.outstanding, updatedAt: now })
+            .where(eq(withdrawAccounts.customerId, id)));
+          ops.push(...r.ops);
         }
         await db.batch(ops as [any, ...any[]]);
       }
 
       await db.update(customerState).set({ lastBalance: bal.total, lastSyncedAt: now, lastLedgerTime: maxTime, lastError: null })
         .where(eq(customerState.customerId, id));
-      return { customerId: id, newFlows, processed: pending.length, feesCrystallised: cents(fees), balance: bal.total };
+      return { customerId: id, newFlows, processed: pending.length, feesCrystallised: feesMicro / 1_000_000, balance: bal.total };
     } catch (err: any) {
       await db.update(customerState).set({ lastError: String(err?.message || err).slice(0, 500), lastSyncedAt: now })
         .where(eq(customerState.customerId, id));
@@ -253,7 +250,7 @@ export async function syncCustomer(id: string): Promise<SyncResult> {
 }
 
 export async function syncAll(): Promise<SyncResult[]> {
-  const list = await db.select({ id: customers.id }).from(customers).where(sql`${customers.status} != 'closed'`);
+  const list = await db.select({ id: customers.id }).from(customers).where(sql`${customers.status} != 'closed' and ${customers.isDemo} = 0`);
   const out: SyncResult[] = [];
   for (const { id } of list) {
     try { out.push(await syncCustomer(id)); }

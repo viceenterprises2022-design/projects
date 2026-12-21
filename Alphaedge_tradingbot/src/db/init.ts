@@ -2,6 +2,7 @@ import { db } from './index';
 import { users, botTemplates } from './schema';
 import { migrate } from 'drizzle-orm/libsql/migrator';
 import path from 'path';
+import { seedWithdrawDemo } from '@/lib/withdraw/demo';
 
 let isInitialized = false;
 
@@ -59,6 +60,13 @@ export async function initDb() {
         await db.insert(botTemplates).values(t).onConflictDoNothing();
       }
       console.log('Seeding finished.');
+    }
+
+    // Demo client for the /withdraw desk (idempotent; WITHDRAW_DEMO=off disables).
+    try {
+      if (await seedWithdrawDemo()) console.log('Seeded AlphaEdge Corporate (Demo) withdraw account.');
+    } catch (err) {
+      console.log('Withdraw demo seed skipped:', err);
     }
 
     isInitialized = true;

@@ -1608,6 +1608,7 @@ export default function DashboardClient(
                 </button>
                 <Link href="/admin/users" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }} title="Approve, revoke and block desk access">ACCESS</Link>
                 <Link href="/admin/ledger" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }}>LEDGER</Link>
+                <Link href="/withdraw" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }} title="Weekly profit share: clients, invoices, USDT TRC20 payments">WITHDRAW</Link>
               </>
             )}
             <Link href="/analytics" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }}>ANALYTICS</Link>
