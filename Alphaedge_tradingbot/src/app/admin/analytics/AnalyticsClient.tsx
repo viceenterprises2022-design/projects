@@ -170,7 +170,7 @@ export default function AnalyticsClient({ isOwner = false }: { isOwner?: boolean
               {loading ? 'LOADING…' : 'REFRESH'}
             </button>
             {isOwner && (
-              <Link href="/admin/customers" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>CUSTOMERS</Link>
+              <Link href="/withdraw" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>WITHDRAW</Link>
             )}
             {isOwner && (
               <Link href="/admin/ledger" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>LEDGER EXPLORER</Link>
