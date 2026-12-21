@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { resolveAccess } from '@/lib/withdraw/access';
+import { requireAccount, resolveAccess } from '@/lib/withdraw/access';
 import { withdrawDetail } from '@/lib/withdraw/service';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,8 @@ const iso = (ms: number | null) => (ms ? new Date(ms).toISOString() : '');
 
 export async function GET(req: NextRequest) {
   const a = await resolveAccess(); if ('error' in a) return a.error;
-  const id = a.mode === 'owner' ? req.nextUrl.searchParams.get('customer') : a.customerId;
+  const noAccount = requireAccount(a); if (noAccount) return noAccount;
+  const id = a.mode === 'client' ? a.customerId : req.nextUrl.searchParams.get('customer');
   if (!id) return NextResponse.json({ error: 'customer is required' }, { status: 400 });
   const d = await withdrawDetail(id);
   if (!d) return NextResponse.json({ error: 'Not found' }, { status: 404 });

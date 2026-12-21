@@ -3,7 +3,7 @@ import { db } from '@/db';
 import { simulatorTrades } from '@/db/schema';
 import { and, asc, eq, gt, gte, or } from 'drizzle-orm';
 import { initDb } from '@/db/init';
-import { requireViewer } from '@/lib/authz';
+import { requireSignedIn } from '@/lib/authz';
 import { getDemoAccount, LEVELS } from '@/lib/engine';
 import { AnalyticsAccumulator, dailyRows, type TradeRow } from '@/lib/analytics';
 
@@ -30,7 +30,7 @@ const CHUNK = 5000;
 // to matter, the next step is a settle-time rollup table (see PR notes).
 export async function GET(_req: NextRequest) {
   try {
-    const denied = await requireViewer();
+    const denied = await requireSignedIn();
     if (denied) return NextResponse.json({ error: denied }, { status: 401 });
     await initDb();
 

@@ -438,7 +438,8 @@ function Desk({ book, open, reload }: { book: Book; open: (id: string) => void; 
 // ---------------------------------------------------------------------------
 
 export default function WithdrawClient() {
-  const [role, setRole] = useState<'owner' | 'client' | null>(null);
+  const [role, setRole] = useState<'owner' | 'client' | 'none' | null>(null);
+  const [email, setEmail] = useState<string>('');
   const [book, setBook] = useState<Book | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -446,6 +447,7 @@ export default function WithdrawClient() {
   const loadBook = useCallback(async () => {
     const j = await call('/api/withdraw');
     setRole(j.role);
+    if (j.role === 'none') setEmail(j.email ?? '');
     if (j.role === 'owner') setBook(j.book); else setDetail(j.detail);
   }, []);
   const openClient = useCallback(async (id: string) => {
@@ -461,7 +463,23 @@ export default function WithdrawClient() {
   );
   if (!role) return <div className="fable"><div className="f-shell"><div className="f-panel" style={{ marginTop: 18 }}><div className="f-empty">Loading…</div></div></div></div>;
 
-  const home = <Link href="/" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>HOME</Link>;
+  const home = <>
+    <Link href="/console" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>CONSOLE</Link>
+    <Link href="/demo" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>← COCKPIT</Link>
+  </>;
+  if (role === 'none') return (
+    <div className="fable"><div className="f-shell">
+      <Header title="Withdrawals" sub="WEEKLY PROFIT SHARE · USDT TRC20" right={home} />
+      <div className="f-panel" style={{ padding: 22, maxWidth: 620 }}>
+        <div className="f-serif-grad" style={{ fontSize: 20, marginBottom: 10 }}>No managed account yet</div>
+        <p className="f-faint" style={{ fontSize: 13, lineHeight: 1.7, margin: 0 }}>
+          You are signed in as <b style={{ color: 'var(--azure)' }}>{email}</b>. Your weekly statement, profit share and
+          payment history appear here once AlphaEdge onboards a trading account under this email. If you already have one,
+          ask us to check that it was set up with this exact address.
+        </p>
+      </div>
+    </div></div>
+  );
   return (
     <div className="fable">
       <div className="f-shell">

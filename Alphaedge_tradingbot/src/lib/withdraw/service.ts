@@ -14,6 +14,8 @@ import {
   payOffVenue, payOnVenue, pctToBps, profitOf, projectedFee, toMicro, type WState,
 } from './engine';
 import { treasuryAddress, verifyUsdtTransfer } from './tron';
+import { users } from '@/db/schema';
+import { isNull, or } from 'drizzle-orm';
 
 const uid = () => crypto.randomUUID();
 const DAY = 86_400_000;
@@ -440,9 +442,27 @@ export async function withdrawBook(nowMs = Date.now()) {
   return { customers: out, treasury: treasuryAddress(), nextCutoff: nextCutoffIST(nowMs), graceDays: graceDays() };
 }
 
-export async function withdrawCustomerForEmail(email: string) {
-  const r = await db.select({ id: customers.id }).from(customers).where(eq(customers.email, email.toLowerCase())).limit(1);
-  return r[0]?.id ?? null;
+/**
+ * The single client record a login may see. Matched by the linked user id
+ * first (survives an email change on the client record), then by email. The
+ * first email match is pinned to the login's user id, so the link is explicit
+ * from then on. Demo records are never matched to a real login.
+ */
+export async function customerForLogin(email: string): Promise<string | null> {
+  const e = email.toLowerCase();
+  const u = await db.select({ id: users.id }).from(users).where(eq(users.email, e)).limit(1);
+  const userId = u[0]?.id ?? null;
+  const rows = await db.select({ id: customers.id, userId: customers.userId, email: customers.email }).from(customers)
+    .where(and(eq(customers.isDemo, 0), ne(customers.status, 'closed'),
+      userId ? or(eq(customers.userId, userId), eq(customers.email, e)) : eq(customers.email, e)))
+    .orderBy(asc(customers.createdAt));
+  const byUser = userId ? rows.find(r => r.userId === userId) : undefined;
+  const hit = byUser ?? rows.find(r => r.email === e && !r.userId);
+  if (!hit) return null;
+  if (userId && !hit.userId) {
+    await db.update(customers).set({ userId }).where(and(eq(customers.id, hit.id), isNull(customers.userId)));
+  }
+  return hit.id;
 }
 
 // Re-exported for tests and the onboarding route.

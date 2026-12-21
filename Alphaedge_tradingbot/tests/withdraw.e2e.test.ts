@@ -151,3 +151,31 @@ test('ledger is append-only at the database', async () => {
   await assert.rejects(dbm.db.run(sql`DELETE FROM withdraw_ledger`),
     (e: any) => /append-only/.test(String(e?.cause?.message ?? e?.message)));
 });
+
+test('each login sees exactly its own client record', async () => {
+  const { users, customers } = schema;
+  const { eq } = await import('drizzle-orm');
+  const W2 = '0x' + 'e'.repeat(40);
+  venue.balance = 500;
+  const asha = await cust.createCustomer({ name: 'Asha', email: 'asha@x.io', walletAddress: W2, profitSharePct: 15 }, 'owner@ae');
+  const ravi = (await svc.withdrawBook()).customers.find(x => x.email === 'ravi@x.io')!;
+
+  // Logins exist for Asha and an unrelated user; Ravi signs in later.
+  await dbm.db.insert(users).values([{ id: 'u-asha', email: 'asha@x.io', role: 'pending' }, { id: 'u-nobody', email: 'nobody@x.io', role: 'viewer' }]);
+  assert.equal(await svc.customerForLogin('ASHA@x.io'), asha.id, 'email match, case-insensitive');
+  const linked = (await dbm.db.select().from(customers).where(eq(customers.id, asha.id)))[0];
+  assert.equal(linked.userId, 'u-asha', 'first match pins the login');
+
+  assert.equal(await svc.customerForLogin('nobody@x.io'), null, 'no record -> no statement');
+  assert.equal(await svc.customerForLogin('corporate-demo@alphaedgeai.io'), null, 'demo is never matched to a real login');
+
+  // Pinned link survives an email change on the client record, and the old
+  // email can no longer reach it from another login.
+  await dbm.db.update(customers).set({ email: 'asha.new@x.io' }).where(eq(customers.id, asha.id));
+  assert.equal(await svc.customerForLogin('asha@x.io'), asha.id);
+  await dbm.db.insert(users).values({ id: 'u-imposter', email: 'asha.new@x.io', role: 'pending' });
+  assert.equal(await svc.customerForLogin('asha.new@x.io'), null, 'a record already pinned to another login is not handed out by email');
+
+  assert.notEqual(await svc.customerForLogin('ravi@x.io'), asha.id);
+  assert.equal(await svc.customerForLogin('ravi@x.io'), ravi.id);
+});
