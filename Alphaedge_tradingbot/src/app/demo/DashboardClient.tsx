@@ -1611,7 +1611,7 @@ export default function DashboardClient(
                 <Link href="/withdraw" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }} title="Weekly profit share: clients, invoices, USDT TRC20 payments">WITHDRAW</Link>
               </>
             )}
-            <Link href="/analytics" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }}>ANALYTICS</Link>
+            <Link href="/console" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }}>CONSOLE</Link>
             <Link href="/changelog" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }} title="What has changed on the desk, newest first">WHAT&rsquo;S NEW</Link>
             {!isOwner && <span className="f-led warm">WATCH-ONLY DEMO</span>}
             <span className="f-clock f-mono">{clock}</span>

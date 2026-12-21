@@ -31,6 +31,14 @@ export const TAG_STYLE: Record<ChangeTag, string> = {
 };
 
 export const CHANGELOG: ChangeEntry[] = [
+  // ---------------------------------------------------------------- 21 Dec
+  {
+    date: '2026-12-21',
+    id: 'analytics-renamed-console-pnl-calendar',
+    tag: 'New',
+    title: 'Analytics is now Console, with a daily P&L calendar',
+    body: 'The analytics page moved to /console (old links redirect). It opens with a calendar of realised profit and loss, one square per day in IST, shaded by size, filterable by tier, symbol, side and date range. Hover a day for its result; click it to see that day on its own.',
+  },
   // ---------------------------------------------------------------- 26 Jul
   {
     date: '2026-07-26',

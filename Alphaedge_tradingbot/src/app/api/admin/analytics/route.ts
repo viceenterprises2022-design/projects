@@ -5,7 +5,7 @@ import { and, asc, eq, gt, gte, or } from 'drizzle-orm';
 import { initDb } from '@/db/init';
 import { requireViewer } from '@/lib/authz';
 import { getDemoAccount, LEVELS } from '@/lib/engine';
-import { AnalyticsAccumulator, type TradeRow } from '@/lib/analytics';
+import { AnalyticsAccumulator, dailyRows, type TradeRow } from '@/lib/analytics';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,6 +73,7 @@ export async function GET(_req: NextRequest) {
 
     return NextResponse.json({
       tiers: acc.result(),
+      daily: dailyRows(acc),
       totalRows: acc.rows,
       demoStartedAt: acct.startedAt,
       levels: Object.fromEntries(Object.entries(LEVELS).map(([k, v]) => [k, { base: v.base, label: v.label, dailyTrades: v.dailyTrades }])),
