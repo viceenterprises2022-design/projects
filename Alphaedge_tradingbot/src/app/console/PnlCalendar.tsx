@@ -28,9 +28,13 @@ const money = (n: number) => {
 };
 const exact = (n: number) => `${n < 0 ? '−' : n > 0 ? '+' : ''}$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// 4 shades each. Loss light -> deep, profit light -> deep. Empty = hairline.
-const LOSS = ['rgba(239,99,99,0.35)', 'rgba(239,99,99,0.55)', 'rgba(239,99,99,0.78)', 'rgba(239,68,68,1)'];
-const GAIN = ['rgba(16,185,129,0.35)', 'rgba(16,185,129,0.55)', 'rgba(16,185,129,0.78)', 'rgba(16,185,129,1)'];
+// Desk palette: profit = --sage, loss = --oxide, selection = --azure, the
+// same tokens as WIN/LOSS tags and P&L figures across the cockpit. Shades are
+// mixed from the token, so the light theme's darker sage/oxide carry over.
+const mix = (v: string, pct: number) => (pct >= 100 ? `var(${v})` : `color-mix(in srgb, var(${v}) ${pct}%, transparent)`);
+const LOSS = [30, 50, 75, 100].map(p => mix('--oxide', p));
+const GAIN = [30, 50, 75, 100].map(p => mix('--sage', p));
+const UP = 'var(--sage)', DOWN = 'var(--oxide)', ACCENT = 'var(--azure)';
 
 type Agg = { pnl: number; n: number; wins: number; vol: number };
 
@@ -203,21 +207,21 @@ export default function PnlCalendar({ daily, levels }: { daily: DailyRow[]; leve
         {hover && (
           <div className="f-mono" style={{
             position: 'absolute', left: hover.x, top: hover.y - 8, transform: 'translate(-50%, -100%)', pointerEvents: 'none',
-            background: '#0F172A', border: '1px solid #1E293B', borderRadius: 6, padding: '6px 10px', fontSize: 11, whiteSpace: 'nowrap', zIndex: 5, color: '#fff',
+            background: 'var(--ink-0)', border: '1px solid var(--hairline-strong)', borderRadius: 6, padding: '6px 10px', fontSize: 11, whiteSpace: 'nowrap', zIndex: 5, color: 'var(--ivory)',
           }}>
-            Gross realised P&amp;L on {hover.day}: <b style={{ color: !hoverAgg ? '#94A3B8' : hoverAgg.pnl >= 0 ? '#10B981' : '#EF4444' }}>{hoverAgg ? exact(hoverAgg.pnl) : 'no trades'}</b>
-            {hoverAgg && <span style={{ color: '#94A3B8' }}> · {hoverAgg.n} trades · {Math.round((hoverAgg.wins / hoverAgg.n) * 100)}% hit</span>}
+            Gross realised P&amp;L on {hover.day}: <b style={{ color: !hoverAgg ? 'var(--ivory-faint)' : hoverAgg.pnl >= 0 ? UP : DOWN }}>{hoverAgg ? exact(hoverAgg.pnl) : 'no trades'}</b>
+            {hoverAgg && <span style={{ color: 'var(--ivory-faint)' }}> · {hoverAgg.n} trades · {Math.round((hoverAgg.wins / hoverAgg.n) * 100)}% hit</span>}
           </div>
         )}
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, padding: '6px 16px 14px', alignItems: 'center' }}>
         <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }} role="radiogroup" aria-label="Range">
-          <label className="f-mono" style={{ fontSize: 11, display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', color: mode === 'year' ? '#3B82F6' : undefined }}>
-            <input type="radio" checked={mode === 'year'} onChange={() => setMode('year')} /> Year overview
+          <label className="f-mono" style={{ fontSize: 11, display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', color: mode === 'year' ? ACCENT : undefined }}>
+            <input type="radio" style={{ accentColor: 'var(--azure)' }} checked={mode === 'year'} onChange={() => setMode('year')} /> Year overview
           </label>
-          <label className="f-mono" style={{ fontSize: 11, display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', color: mode === 'range' ? '#3B82F6' : undefined }}>
-            <input type="radio" checked={mode === 'range'} onChange={() => setMode('range')} /> {from} to {to}
+          <label className="f-mono" style={{ fontSize: 11, display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer', color: mode === 'range' ? ACCENT : undefined }}>
+            <input type="radio" style={{ accentColor: 'var(--azure)' }} checked={mode === 'range'} onChange={() => setMode('range')} /> {from} to {to}
           </label>
         </div>
         <div className="f-mono f-faint" style={{ fontSize: 10, display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -230,19 +234,19 @@ export default function PnlCalendar({ daily, levels }: { daily: DailyRow[]; leve
         <span style={{ fontWeight: 600, fontSize: 13 }}>Gross realised P&amp;L</span>
         <span className="f-faint">|</span>
         <span className="f-mono" style={{ fontSize: 13 }}>{scopeLabel}</span>
-        <span className="f-mono" style={{ fontSize: 13, color: '#3B82F6', borderBottom: '2px solid #3B82F6', paddingBottom: 2 }}>
+        <span className="f-mono" style={{ fontSize: 13, color: ACCENT, borderBottom: `2px solid ${ACCENT}`, paddingBottom: 2 }}>
           {segLabel}{symbol !== 'ALL' ? ` · ${symbol}` : ''}{side !== 'ALL' ? ` · ${side}` : ''}: {exact(summary.pnl)}
         </span>
         {picked && <button className="f-btn" style={{ padding: '4px 10px', fontSize: 9.5 }} onClick={() => setPicked(null)}>CLEAR DAY</button>}
       </div>
 
-      <div style={{ margin: '0 16px 16px', padding: 18, background: 'var(--panel-2, #0F172A)', border: '1px solid #1E293B', borderRadius: 8,
+      <div style={{ margin: '0 16px 16px', padding: 18, background: 'var(--ink-1)', border: '1px solid var(--hairline)', borderRadius: 8,
         display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 18 }}>
         {[
-          { k: 'Realised P&L', v: money(summary.pnl), c: summary.pnl >= 0 ? '#10B981' : '#EF4444', sub: `${summary.n.toLocaleString()} trades · ${summary.n ? Math.round((summary.wins / summary.n) * 100) : 0}% hit` },
+          { k: 'Realised P&L', v: money(summary.pnl), c: summary.pnl >= 0 ? UP : DOWN, sub: `${summary.n.toLocaleString()} trades · ${summary.n ? Math.round((summary.wins / summary.n) * 100) : 0}% hit` },
           { k: 'Charges & fees', v: '0', sub: 'not modelled on the demo desk' },
           { k: 'Other credits & debits', v: '0', sub: 'none in this range' },
-          { k: 'Net realised P&L', v: money(summary.pnl), c: summary.pnl >= 0 ? '#10B981' : '#EF4444', sub: `volume ${money(summary.vol).replace('+', '$')}` },
+          { k: 'Net realised P&L', v: money(summary.pnl), c: summary.pnl >= 0 ? UP : DOWN, sub: `volume ${money(summary.vol).replace('+', '$')}` },
         ].map(x => (
           <div key={x.k} style={{ minWidth: 0 }}>
             <div className="f-faint" style={{ fontSize: 12, marginBottom: 6 }}>{x.k}</div>
@@ -251,12 +255,12 @@ export default function PnlCalendar({ daily, levels }: { daily: DailyRow[]; leve
           </div>
         ))}
         {!picked && summary.days > 0 && (
-          <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 22, flexWrap: 'wrap', borderTop: '1px solid #1E293B', paddingTop: 12 }} className="f-mono">
-            <span style={{ fontSize: 11 }}><span className="f-faint">Profit days </span><b style={{ color: '#10B981' }}>{summary.up}</b></span>
-            <span style={{ fontSize: 11 }}><span className="f-faint">Loss days </span><b style={{ color: '#EF4444' }}>{summary.down}</b></span>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 22, flexWrap: 'wrap', borderTop: '1px solid var(--hairline)', paddingTop: 12 }} className="f-mono">
+            <span style={{ fontSize: 11 }}><span className="f-faint">Profit days </span><b style={{ color: UP }}>{summary.up}</b></span>
+            <span style={{ fontSize: 11 }}><span className="f-faint">Loss days </span><b style={{ color: DOWN }}>{summary.down}</b></span>
             <span style={{ fontSize: 11 }}><span className="f-faint">Win-day rate </span><b>{summary.up + summary.down ? Math.round((summary.up / (summary.up + summary.down)) * 100) : 0}%</b></span>
-            {summary.best && <span style={{ fontSize: 11 }}><span className="f-faint">Best day </span><b style={{ color: '#10B981' }}>{exact(summary.best[1])}</b> <span className="f-faint">{summary.best[0]}</span></span>}
-            {summary.worst && <span style={{ fontSize: 11 }}><span className="f-faint">Worst day </span><b style={{ color: '#EF4444' }}>{exact(summary.worst[1])}</b> <span className="f-faint">{summary.worst[0]}</span></span>}
+            {summary.best && <span style={{ fontSize: 11 }}><span className="f-faint">Best day </span><b style={{ color: UP }}>{exact(summary.best[1])}</b> <span className="f-faint">{summary.best[0]}</span></span>}
+            {summary.worst && <span style={{ fontSize: 11 }}><span className="f-faint">Worst day </span><b style={{ color: DOWN }}>{exact(summary.worst[1])}</b> <span className="f-faint">{summary.worst[0]}</span></span>}
           </div>
         )}
       </div>

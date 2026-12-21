@@ -81,8 +81,8 @@ function Header({ title, sub, right }: { title: string; sub: string; right?: Rea
 }
 
 const Msg = ({ text, tone }: { text: string; tone: 'err' | 'ok' | 'warn' }) => (
-  <div className="f-panel" style={{ marginBottom: 14, borderColor: tone === 'warn' ? 'rgba(232,194,106,0.5)' : undefined }}>
-    <div className="f-empty" style={{ textAlign: 'left', color: tone === 'err' ? 'var(--oxide)' : tone === 'ok' ? 'var(--sage)' : '#e8c26a' }}>{text}</div>
+  <div className="f-panel" style={{ marginBottom: 14, borderColor: tone === 'warn' ? 'color-mix(in srgb, var(--gold) 50%, transparent)' : undefined }}>
+    <div className="f-empty" style={{ textAlign: 'left', color: tone === 'err' ? 'var(--oxide)' : tone === 'ok' ? 'var(--sage)' : 'var(--gold)' }}>{text}</div>
   </div>
 );
 
@@ -160,11 +160,11 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
               <>
                 <div className="f-mono" style={{ fontSize: 30, fontWeight: 700, color: 'var(--sage)' }}>{usdt(keep)} <span className="f-faint" style={{ fontSize: 12, fontWeight: 400 }}>USDT stays with {owner ? 'client' : 'you'}</span></div>
                 <div style={{ display: 'flex', height: 8, borderRadius: 4, overflow: 'hidden', margin: '12px 0', background: 'var(--hairline)' }}>
-                  <div style={{ width: `${w}%`, background: '#e8c26a' }} /><div style={{ flex: 1, background: '#9d7dff' }} />
+                  <div style={{ width: `${w}%`, background: 'var(--gold)' }} /><div style={{ flex: 1, background: 'var(--violet)' }} />
                 </div>
                 <Row k="Profit above capital" v={usdt(gross)} />
-                <Row k={`AlphaEdge share · ${c.profitSharePct}%`} v={usdt(fee)} color="#e8c26a" />
-                <Row k={owner ? 'Client keeps' : 'You keep'} v={usdt(keep)} color="#9d7dff" />
+                <Row k={`AlphaEdge share · ${c.profitSharePct}%`} v={usdt(fee)} color="var(--gold)" />
+                <Row k={owner ? 'Client keeps' : 'You keep'} v={usdt(keep)} color="var(--violet)" />
                 <div className="f-mono f-faint" style={{ fontSize: 10, marginTop: 10 }}>
                   Billed every Monday 00:00 IST. A losing week costs nothing, and recovering a loss is never charged.
                   Withdrawing mid-week settles profit first at the same rate.
@@ -178,7 +178,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
           <div className="f-panel-head" style={{ padding: 0, marginBottom: 12 }}><h2 className="f-panel-title"><span className="f-serif-grad">Pay AlphaEdge · USDT TRC20</span></h2></div>
           {p.amountDue <= 0 ? <div className="f-empty" style={{ textAlign: 'left' }}>Nothing due. The next invoice is raised Monday 00:00 IST if the week closes in profit.</div> : (
             <>
-              <Row k="Amount due" v={`${usdt(p.amountDue)} USDT`} color={d.overdue ? 'var(--oxide)' : '#e8c26a'} />
+              <Row k="Amount due" v={`${usdt(p.amountDue)} USDT`} color={d.overdue ? 'var(--oxide)' : 'var(--gold)'} />
               <Row k="Network" v="Tron (TRC20) · USDT" />
               <div className="f-kicker" style={{ margin: '10px 0 4px' }}>Send to</div>
               <div className="f-mono" style={{ fontSize: 12, overflowWrap: 'anywhere', color: 'var(--ivory)' }}>
@@ -265,7 +265,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
                   <td className="num">{s.pct}%</td><td className="num">{usdt(s.capital)}</td><td className="num">{usdt(s.balance)}</td>
                   <td className="num" style={{ color: s.profit > 0 ? 'var(--sage)' : s.profit < 0 ? 'var(--oxide)' : undefined }}>{signed(s.profit)}</td>
                   <td className="num">{s.cutoffFee ? usdt(s.cutoffFee) : '—'}</td><td className="num">{s.withdrawalFee ? usdt(s.withdrawalFee) : '—'}</td>
-                  <td className="num" style={{ color: '#e8c26a' }}>{s.fee ? usdt(s.fee) : '—'}</td>
+                  <td className="num" style={{ color: 'var(--gold)' }}>{s.fee ? usdt(s.fee) : '—'}</td>
                   <td className="num" style={{ color: 'var(--sage)' }}>{s.paid ? usdt(s.paid) : '—'}</td>
                   <td className="num" style={{ color: s.due > 0 ? 'var(--oxide)' : undefined }}>{s.due ? usdt(s.due) : '—'}</td>
                   <td>{s.fee ? ist(s.dueAt) : '—'}</td>
@@ -285,7 +285,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
                   <td>{ist(l.at)}</td><td>{KIND[l.kind] ?? l.kind}{l.estimated ? ' *' : ''}</td>
                   <td className="num">{l.amount ? usdt(l.amount) : '—'}</td><td className="num">{usdt(l.balance)}</td>
                   <td className="num">{l.profit === null ? '—' : signed(l.profit)}</td>
-                  <td className="num" style={{ color: l.fee ? '#e8c26a' : undefined }}>{l.fee ? usdt(l.fee) : '—'}</td>
+                  <td className="num" style={{ color: l.fee ? 'var(--gold)' : undefined }}>{l.fee ? usdt(l.fee) : '—'}</td>
                   <td className="num">{usdt(l.capitalAfter)}</td><td className="num">{usdt(l.dueAfter)}</td>
                   <td className="f-faint">{l.ref.startsWith('week:') ? 'Monday run' : shortAddr(l.ref)}</td>
                 </tr>
@@ -422,8 +422,8 @@ function Desk({ book, open, reload }: { book: Book; open: (id: string) => void; 
                 <td><span className={`f-tag ${r.status === 'active' ? 'win' : r.status === 'paused' ? 'loss' : 'dim'}`}>{r.status}</span>{r.overdue && <span className="f-tag loss" style={{ marginLeft: 4 }}>overdue</span>}</td>
                 <td className="num">{r.profitSharePct}%</td><td className="num">{usdt(r.capital)}</td><td className="num">{usdt(r.balance)}</td>
                 <td className="num" style={{ color: (r.profit ?? 0) > 0 ? 'var(--sage)' : (r.profit ?? 0) < 0 ? 'var(--oxide)' : undefined }}>{signed(r.profit)}</td>
-                <td className="num" style={{ color: '#e8c26a' }}>{usdt(r.projectedFee)}</td>
-                <td className="num" style={{ color: r.amountDue > 0 ? (r.overdue ? 'var(--oxide)' : '#e8c26a') : undefined }}>{r.amountDue ? usdt(r.amountDue) : '—'}</td>
+                <td className="num" style={{ color: 'var(--gold)' }}>{usdt(r.projectedFee)}</td>
+                <td className="num" style={{ color: r.amountDue > 0 ? (r.overdue ? 'var(--oxide)' : 'var(--gold)') : undefined }}>{r.amountDue ? usdt(r.amountDue) : '—'}</td>
                 <td>{r.lastWeek ? <span className={`f-tag ${TAG[r.lastWeek.status] ?? 'dim'}`}>{r.lastWeek.status.replace(/_/g, ' ')}</span> : '—'}</td>
                 <td className="f-faint">{shortAddr(r.walletAddress)}</td>
               </tr>
