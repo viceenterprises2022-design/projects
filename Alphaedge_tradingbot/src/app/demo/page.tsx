@@ -50,7 +50,13 @@ export default async function DashboardPage() {
                 </p>
               </>
             ) : (
-              <OnboardingGate email={email} defaultName={user.name || ""} existing={existing} />
+              <>
+                <OnboardingGate email={email} defaultName={user.name || ""} existing={existing} />
+                <div style={{ display: "flex", gap: 8, justifyContent: "center", marginTop: 14, flexWrap: "wrap" }}>
+                  <Link href="/console" className="f-btn" style={{ padding: "8px 16px", fontSize: 10.5, textDecoration: "none" }}>CONSOLE</Link>
+                  <Link href="/withdraw" className="f-btn" style={{ padding: "8px 16px", fontSize: 10.5, textDecoration: "none" }}>MY WITHDRAWALS</Link>
+                </div>
+              </>
             )}
             <form action={handleSignOut} style={{ marginTop: 14 }}>
               <button type="submit" className="f-btn" style={{ padding: "8px 18px", fontSize: 10.5 }}>

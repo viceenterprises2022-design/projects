@@ -96,6 +96,15 @@ export async function requireViewer(): Promise<string | null> {
   return null;
 }
 
+// Guard for pages open to every signed-in user (pending included), e.g.
+// /console. Only blocked accounts are refused.
+export async function requireSignedIn(): Promise<string | null> {
+  const { user, role } = await getSessionInfo();
+  if (!user) return 'Authentication required';
+  if (role === 'blocked') return 'Access declined by the desk operator';
+  return null;
+}
+
 // Guard for mutating API routes: returns null when authorized, or a reason string.
 export async function requireOwner(): Promise<string | null> {
   const { user, isOwner } = await getSessionInfo();

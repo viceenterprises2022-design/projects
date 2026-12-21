@@ -12,6 +12,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: NextRequest) {
   const a = await resolveAccess(); if ('error' in a) return a.error;
   try {
+    if (a.mode === 'none') return NextResponse.json({ role: 'none', email: a.actor });
     if (a.mode === 'client') {
       const d = await withdrawDetail(a.customerId);
       return d ? NextResponse.json({ role: 'client', detail: clientSafe(d) }) : NextResponse.json({ error: 'Not found' }, { status: 404 });
