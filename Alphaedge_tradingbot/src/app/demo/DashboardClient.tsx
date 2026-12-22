@@ -1,5 +1,7 @@
 'use client';
 
+import { EXECUTION_GOLD, type AssetContext } from '@/lib/instruments';
+import { useHyperliquidFeed } from '@/lib/use-hyperliquid-feed';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -67,16 +69,19 @@ const DESK_ASSETS = ['XAU', 'BTC-PERP', 'ETH-PERP'] as const;
 type DeskAsset = typeof DESK_ASSETS[number];
 
 const ASSET_LABEL: Record<DeskAsset, string> = {
-  'XAU': 'XAU · GOLD (PAXG)',
+  'XAU': 'XAU · GOLD PERPETUAL',
   'BTC-PERP': 'BTC · PERPETUAL',
   'ETH-PERP': 'ETH · PERPETUAL',
 };
 
-function feedKeyForAssetClass(assetClass: string): DeskAsset | null {
+// Prices the signal desk, so gold resolves to the market gold ORDERS route to
+// (PAXG), not the XAU tape. The two trade about $19 apart: a tape price here
+// would misprice the order limit by more than its slippage allowance.
+function feedKeyForAssetClass(assetClass: string): string | null {
   const a = (assetClass || '').toUpperCase();
   if (a.startsWith('BTC')) return 'BTC-PERP';
   if (a.startsWith('ETH')) return 'ETH-PERP';
-  if (a.startsWith('XAU') || a.startsWith('GOLD') || a.startsWith('PAXG')) return 'XAU';
+  if (a.startsWith('XAU') || a.startsWith('GOLD') || a.startsWith('PAXG')) return EXECUTION_GOLD;
   return null;
 }
 
@@ -92,16 +97,6 @@ const cycleStep = (sec: number, total: number) => {
   if (f > 0.13) return 4;
   return 5;
 };
-
-interface FeedContext {
-  mark: number;
-  prevDay: number;
-  change24hPct: number;
-  fundingRate: number;
-  openInterest: number;
-  dayVolumeUsd: number;
-  oracle: number;
-}
 
 function fmtUsd(n: number | undefined | null, dp = 2) {
   if (n === undefined || n === null || !Number.isFinite(n)) return '—';
@@ -235,13 +230,8 @@ export default function DashboardClient(
   const [clock, setClock] = useState('');
 
   // ---- Live feed state ----
-  const [prices, setPrices] = useState<Record<string, number>>({});
-  const [contexts, setContexts] = useState<Record<string, FeedContext>>({});
-  const [tickDir, setTickDir] = useState<Record<string, 'up' | 'down' | null>>({});
-  const [feedError, setFeedError] = useState<string | null>(null);
-  const [feedTs, setFeedTs] = useState<number>(0);
   const pricesRef = useRef<Record<string, number>>({});
-  const contextsRef = useRef<Record<string, FeedContext>>({});
+  const contextsRef = useRef<Record<string, AssetContext>>({});
   const feedTsRef = useRef<number>(0);
 
   // ---- Market candle history (real Hyperliquid candles, 60s poll) ----
@@ -318,57 +308,25 @@ export default function DashboardClient(
     return () => clearInterval(t);
   }, []);
 
-  // ---- Live price feed (2s poll) ----
-  useEffect(() => {
-    let cancelled = false;
-    async function syncPrices() {
-      try {
-        const res = await fetch('/api/dashboard/prices');
-        const json = await res.json();
-        if (cancelled) return;
-        if (json && json.success && json.prices) {
-          setPrices(prev => {
-            const dirs: Record<string, 'up' | 'down' | null> = {};
-            for (const k of Object.keys(json.prices)) {
-              if (prev[k] !== undefined && json.prices[k] !== prev[k]) {
-                dirs[k] = json.prices[k] > prev[k] ? 'up' : 'down';
-              }
-            }
-            if (Object.keys(dirs).length) {
-              setTickDir(d => ({ ...d, ...dirs }));
-              setTimeout(() => { if (!cancelled) setTickDir({}); }, 750);
-            }
-            return json.prices;
-          });
-          setContexts(json.contexts || {});
-          setFeedError(null);
-          setFeedTs(json.ts || Date.now());
-          pricesRef.current = json.prices;
-          contextsRef.current = json.contexts || {};
-          feedTsRef.current = json.ts || Date.now();
-          const st = simStateRef.current;
-          if (json.prices[st.asset]) {
-            st.price = json.prices[st.asset];
-            st.staleWarned = false;
-            // feed the regime buffer with the real sample
-            st.feedBuf.push({ t: Date.now(), p: json.prices[st.asset] });
-            if (st.feedBuf.length > 300) st.feedBuf.shift();
-          }
-        } else {
-          throw new Error(json.error || 'Feed returned no prices');
-        }
-      } catch (err: any) {
-        if (!cancelled) setFeedError(err.message || 'Hyperliquid feed unreachable');
-      }
+  // ---- Live price feed (streamed from Hyperliquid) ----
+  const lastSampleRef = useRef(0);
+  const { prices, contexts, tickDir, seenAt, ts: feedTs, streaming, error: feedError } = useHyperliquidFeed(snap => {
+    pricesRef.current = snap.prices;
+    contextsRef.current = snap.contexts;
+    feedTsRef.current = snap.ts;
+    const st = simStateRef.current;
+    const p = snap.prices[st.asset];
+    if (!p) return;
+    st.price = p;
+    st.staleWarned = false;
+    // The regime buffer is defined in 2s samples; the stream is faster.
+    const now = Date.now();
+    if (now - lastSampleRef.current >= 1900) {
+      lastSampleRef.current = now;
+      st.feedBuf.push({ t: now, p });
+      if (st.feedBuf.length > 300) st.feedBuf.shift();
     }
-    syncPrices();
-    const interval = setInterval(syncPrices, 2000);
-    // Browsers throttle timers in background tabs (down to 1/min) — force an
-    // instant resync the moment the tab is foregrounded so prices are never stale.
-    const onVisible = () => { if (document.visibilityState === 'visible') syncPrices(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { cancelled = true; clearInterval(interval); document.removeEventListener('visibilitychange', onVisible); };
-  }, []);
+  });
 
   // ---- Market candle history (60s poll) ----
   useEffect(() => {
@@ -1391,6 +1349,28 @@ export default function DashboardClient(
     } catch { /* next poll shows truth */ }
   };
 
+  // Owner-only: release one tier's locks. Limits stay armed from here.
+  const releaseLevel = async (level: number) => {
+    if (!window.confirm(`Release Level ${level} and resume entries now?\n\nIts loss stop, profit target and daily quota restart from this moment. Other tiers and all history are unchanged.`)) return;
+    try {
+      const res = await fetch('/api/admin/level-release', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ level }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || 'Release failed');
+      setEngineState((prev: any) => prev ? {
+        ...prev,
+        levels: prev.levels.map((l: any) => l.level === level
+          ? { ...l, dailyStopActive: false, lossLockedUntil: null, profitLockActive: false, tradesToday: 0, pnlToday: 0 } : l),
+      } : prev);
+      pushEngineLog('info', `OPERATOR RELEASED LEVEL ${level} — entries re-armed`);
+    } catch (err: any) {
+      setMessage({ type: 'error', text: err.message || 'Release failed' });
+    }
+  };
+
   const levelsPanel = (
     <div className="f-panel" style={{ marginBottom: 18 }}>
       <div className="f-panel-head">
@@ -1434,6 +1414,14 @@ export default function DashboardClient(
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span className={`f-tag ${selected ? 'azure' : ls.level === 4 ? 'win' : 'dim'}`}>{levelLabel(ls.level)}</span>
+                {isOwner && ls.level !== 4 && (ls.dailyStopActive || ls.profitLockActive || exhausted) && (
+                  <span role="button" tabIndex={0} className="f-tag azure" style={{ cursor: 'pointer', marginLeft: 'auto', marginRight: 6 }}
+                    title={`Release Level ${ls.level} and resume entries`}
+                    onClick={e => { e.stopPropagation(); releaseLevel(ls.level); }}
+                    onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); releaseLevel(ls.level); } }}>
+                    RELEASE
+                  </span>
+                )}
                 {ls.dailyStopActive ? (
                   <span className="f-mono" title="Loss circuit breaker: this tier lost more than the stop threshold from its window-start equity — entries pause for 24h from the trip, then re-baseline"
                     style={{
@@ -1740,7 +1728,7 @@ export default function DashboardClient(
                     </span>
                   );
                 })}
-                <span>FEED HYPERLIQUID L1 · POLL 2S · LEDGER TURSO · SETTLEMENT SERVER-VERIFIED</span>
+                <span>FEED HYPERLIQUID L1 · {streaming ? 'STREAMING' : 'POLL 2S'} · LEDGER TURSO · SETTLEMENT SERVER-VERIFIED</span>
                 {feedError && <span style={{ color: 'var(--oxide)' }}>FEED ERROR: {feedError}</span>}
               </span>
             ))}
@@ -1810,7 +1798,7 @@ export default function DashboardClient(
                   <span><b>OI</b> {ctx ? fmtCompact(ctx.openInterest) : '—'}</span>
                   <span><b>VOL24H</b> {ctx ? '$' + fmtCompact(ctx.dayVolumeUsd) : '—'}</span>
                   <span><b>σ24H</b> {markets?.markets?.[asset]?.realizedVolPct ? markets.markets[asset].realizedVolPct.toFixed(1) + '%' : '—'}</span>
-                  <span style={{ color: 'var(--sage)' }}><b>SYNC</b> {feedTs ? new Date(feedTs).toLocaleTimeString(undefined, { hour12: false }) : 'connecting…'}</span>
+                  <span style={{ color: 'var(--sage)' }}><b>SYNC</b> {seenAt[asset] ? new Date(seenAt[asset]).toLocaleTimeString(undefined, { hour12: false }) : 'connecting…'}</span>
                 </div>
               </div>
             );
@@ -1989,7 +1977,7 @@ export default function DashboardClient(
                           <tr key={tmpl.id}>
                             <td style={{ color: 'var(--ivory)' }}>{tmpl.code}</td>
                             <td><span className={`f-tag ${tmpl.status === 'live' ? 'win' : 'gold'}`}>{tmpl.status.toUpperCase()}</span></td>
-                            <td className="num f-azure">{livePrice ? fmtUsd(livePrice) : 'syncing…'}</td>
+                            <td className="num f-azure">{livePrice ? fmtUsd(livePrice) : 'syncing…'}{feedKey === EXECUTION_GOLD ? ' PAXG' : ''}</td>
                             <td className="num">
                               {isOwner ? (
                                 <div style={{ display: 'inline-flex', gap: 6 }}>

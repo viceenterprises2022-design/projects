@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useHyperliquidFeed } from "@/lib/use-hyperliquid-feed";
 
 // The hero visual is a real window into the product: live Hyperliquid marks
 // (same public feed the desk uses) and the actual 5-minute round clock —
 // deterministic epoch math, identical to the canonical engine's clock.
 
 const ASSETS = [
-  { key: "XAU", label: "XAU · GOLD", sub: "PAXG PROXY" },
+  { key: "XAU", label: "XAU · GOLD", sub: "HYPERLIQUID" },
   { key: "BTC-PERP", label: "BTC · PERP", sub: "HYPERLIQUID" },
   { key: "ETH-PERP", label: "ETH · PERP", sub: "HYPERLIQUID" },
 ] as const;
@@ -19,55 +20,18 @@ function fmtUsd(n: number | undefined) {
 }
 
 export function LiveDesk() {
-  const [prices, setPrices] = useState<Record<string, number>>({});
-  const [contexts, setContexts] = useState<Record<string, { change24hPct: number }>>({});
-  const [tickDir, setTickDir] = useState<Record<string, "up" | "down" | null>>({});
-  const [live, setLive] = useState(false);
+  const { prices, contexts, tickDir, ts, error } = useHyperliquidFeed();
+  const live = ts > 0 && !error;
   const ROUND_S = 300; // 5-minute rounds — same epoch math as the engine
   // null until mounted — the clock derives from Date.now(), which must not
   // run during server render (hydration mismatch otherwise).
   const [roundSec, setRoundSec] = useState<number | null>(null);
-  const prevRef = useRef<Record<string, number>>({});
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function sync() {
-      try {
-        const res = await fetch("/api/dashboard/prices");
-        const json = await res.json();
-        if (cancelled || !json?.success) return;
-        const dirs: Record<string, "up" | "down" | null> = {};
-        for (const k of Object.keys(json.prices)) {
-          const prev = prevRef.current[k];
-          if (prev !== undefined && json.prices[k] !== prev) dirs[k] = json.prices[k] > prev ? "up" : "down";
-        }
-        prevRef.current = json.prices;
-        setPrices(json.prices);
-        setContexts(json.contexts || {});
-        setLive(true);
-        if (Object.keys(dirs).length) {
-          setTickDir(dirs);
-          setTimeout(() => { if (!cancelled) setTickDir({}); }, 750);
-        }
-      } catch {
-        if (!cancelled) setLive(false);
-      }
-    }
-
-    sync();
-    const feed = setInterval(sync, 3000);
     const tickClock = () => setRoundSec(ROUND_S - Math.floor((Date.now() / 1000) % ROUND_S));
     tickClock();
     const clock = setInterval(tickClock, 1000);
-    const onVisible = () => { if (document.visibilityState === "visible") sync(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      cancelled = true;
-      clearInterval(feed);
-      clearInterval(clock);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
+    return () => clearInterval(clock);
   }, []);
 
   return (

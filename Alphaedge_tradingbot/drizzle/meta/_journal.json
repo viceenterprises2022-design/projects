@@ -176,6 +176,20 @@
       "when": 1797840000000,
       "tag": "0024_weekly_withdraw",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1797916800000,
+      "tag": "0025_round_feed_coin",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797918000000,
+      "tag": "0026_level_release",
+      "breakpoints": true
     }
   ]
 }

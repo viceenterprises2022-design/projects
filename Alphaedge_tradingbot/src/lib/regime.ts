@@ -11,6 +11,7 @@
 // entries only — settlement is never gated. CAUTION keeps trading with
 // halved size and a raised edge bar. Every mode transition is logged.
 
+import { DESK_COINS } from './instruments';
 import { db } from '@/db';
 import { regimeState, regimeEvents, regimeLog } from '@/db/schema';
 import { eq, and, lte, gt } from 'drizzle-orm';
@@ -41,12 +42,7 @@ export const CAUTION_EDGE = 0.09;     // raised conviction bar (normal 0.06)
 //   - 1h realized vol running SHOCK_VOL_RATIO x above the 24h baseline.
 // ---------------------------------------------------------------------------
 
-// Keep in sync with ASSET_MAP in engine.ts
-const SHOCK_ASSETS: Record<string, string> = {
-  'BTC-PERP': 'BTC',
-  'ETH-PERP': 'ETH',
-  'XAU': 'PAXG',
-};
+const SHOCK_ASSETS = DESK_COINS;
 const SHOCK_MOVE_PCT: Record<string, number> = {
   'BTC-PERP': 1.5,
   'ETH-PERP': 2.0,

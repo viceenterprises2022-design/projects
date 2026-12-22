@@ -14,6 +14,7 @@ import { db } from '@/db';
 import { engineRounds, simulatorTrades, demoAccount, assetState, levelLocks } from '@/db/schema';
 import { eq, and, lte, gte, sql } from 'drizzle-orm';
 import { initDb } from '@/db/init';
+import { DESK_COINS, dexOf, roundCoin } from './instruments';
 import { binaryFairValue, settleBinary } from './binary';
 import { resolveRegime, CAUTION_RISK_MULT, CAUTION_EDGE, type Regime } from './regime';
 import { maybeSyncRegimeCalendar } from './calendar';
@@ -34,11 +35,7 @@ export function riskPerTradeFor(bankroll: number): number {
 }
 const ENTRY_CUTOFF_S = 30;    // no entries in the final seconds
 
-const ASSET_MAP: Record<string, string> = {
-  'BTC-PERP': 'BTC',
-  'ETH-PERP': 'ETH',
-  'XAU': 'PAXG',
-};
+const ASSET_MAP = DESK_COINS;
 export const ENGINE_ASSETS = Object.keys(ASSET_MAP);
 
 // Subscription tiers: fixed-fractional sizing — every entry risks 2% of the
@@ -107,16 +104,27 @@ export const ENGINE_PARAMS = {
 
 let marksCache: { ts: number; marks: Record<string, number> } | null = null;
 
-export async function getMarks(): Promise<Record<string, number>> {
-  if (marksCache && Date.now() - marksCache.ts < 1500) return marksCache.marks;
+async function fetchMids(dex: string): Promise<Record<string, string>> {
   const res = await fetch('https://api.hyperliquid.xyz/info', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ type: 'allMids' }),
+    body: JSON.stringify(dex ? { type: 'allMids', dex } : { type: 'allMids' }),
     cache: 'no-store',
   });
-  if (!res.ok) throw new Error(`Hyperliquid allMids ${res.status}`);
-  const mids = await res.json();
+  if (!res.ok) throw new Error(`Hyperliquid allMids ${dex || 'main'} ${res.status}`);
+  return res.json();
+}
+
+export async function getMarks(): Promise<Record<string, number>> {
+  if (marksCache && Date.now() - marksCache.ts < 1500) return marksCache.marks;
+  // allMids is per dex. A builder-dex outage only drops that dex's assets (the
+  // tick skips any asset without a mark); losing every dex is a feed failure.
+  const dexes = [...new Set(Object.values(ASSET_MAP).map(dexOf))];
+  const results = await Promise.allSettled(dexes.map(fetchMids));
+  const failed = results.find(r => r.status === 'rejected') as PromiseRejectedResult | undefined;
+  if (failed && results.every(r => r.status === 'rejected')) throw failed.reason;
+  if (failed) console.error('Hyperliquid mids partially unavailable:', failed.reason);
+  const mids: Record<string, string> = Object.assign({}, ...results.map(r => r.status === 'fulfilled' ? r.value : {}));
   const marks: Record<string, number> = {};
   for (const [label, coin] of Object.entries(ASSET_MAP)) {
     const v = parseFloat(mids[coin]);
@@ -165,8 +173,7 @@ async function getRealizedVolPct(asset: string): Promise<number> {
 }
 
 // Real close of the 1m candle containing `atMs`, or null if not closed yet.
-async function getCandleCloseAt(asset: string, atMs: number): Promise<number | null> {
-  const coin = ASSET_MAP[asset];
+async function getCandleCloseAt(coin: string, atMs: number): Promise<number | null> {
   const res = await fetch('https://api.hyperliquid.xyz/info', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -254,18 +261,36 @@ export interface LevelState {
   uncapped: boolean;          // GOLD: exempt from quota, profit lock, loss stop
 }
 
+export const RELEASABLE_LEVELS = LEVEL_IDS.filter(l => !UNCAPPED_LEVELS.has(l));
+
+// Clears a tier's locks and restarts its daily window now. Moving the window
+// matters: clearing the flags alone would re-trip both gates on the next tick,
+// because the P&L that tripped them would still count as today's.
+export async function releaseLevel(level: number): Promise<number> {
+  const now = Date.now();
+  const clear = {
+    lossLockedAt: null, releasedAt: null, releaseEquity: null, profitLockedAt: null,
+    dayResetAt: now, updatedAt: now,
+  };
+  await db.insert(levelLocks).values({ level, ...clear })
+    .onConflictDoUpdate({ target: levelLocks.level, set: clear });
+  return now;
+}
+
 export async function getLevelStates(startedAt: number, dayResetAt?: number | null): Promise<LevelState[]> {
   // Daily window starts at the last 00:00 UTC roll, the demo restart, or an
   // operator day-reset — whichever is latest. One reference for all three
   // gates: quota, +28% profit lock, -15% loss breaker.
   const now = Date.now();
-  const utcDayStart = Math.max(lastQuotaReset(now), startedAt, dayResetAt ?? 0);
+  const deskDayStart = Math.max(lastQuotaReset(now), startedAt, dayResetAt ?? 0);
   // Rolling breaker state for every tier in one query.
   const lockRows = await db.select().from(levelLocks);
   const locks = new Map(lockRows.map(r => [r.level, r]));
   const out: LevelState[] = [];
   for (const level of LEVEL_IDS) {
     const cfg = LEVELS[level];
+    // An operator release restarts the window for this tier alone.
+    const utcDayStart = Math.max(deskDayStart, locks.get(level)?.dayResetAt ?? 0);
     // ONE atomic aggregate for the whole tier: lifetime totals AND the split
     // either side of the day boundary. Splitting this across two queries let a
     // stale cumulative read pair with a fresh daily read — and because
@@ -318,7 +343,7 @@ export async function getLevelStates(startedAt: number, dayResetAt?: number | nu
             target: levelLocks.level,
             set: { profitLockedAt: now, updatedAt: now },
           });
-        locks.set(level, { ...(lock ?? { level, lossLockedAt: null, releasedAt: null, releaseEquity: null }), profitLockedAt: now } as any);
+        locks.set(level, { ...(lock ?? { level, lossLockedAt: null, releasedAt: null, releaseEquity: null, dayResetAt: null }), profitLockedAt: now } as any);
       }
     }
 
@@ -418,9 +443,12 @@ export async function engineTick(): Promise<TickResult> {
       }
       // Accurate expiry price from the closed 1m candle; fall back to live mark
       // only when settling within moments of expiry.
-      let expiryPrice = await getCandleCloseAt(round.asset, round.expiresAt - 1);
+      // Always on the market the strike came from, even if the desk has since
+      // moved the asset to a different one.
+      const coin = roundCoin(round.asset, round.feedCoin);
+      let expiryPrice = await getCandleCloseAt(coin, round.expiresAt - 1);
       if (expiryPrice === null) {
-        const fresh = now - round.expiresAt < 10_000 ? marks[round.asset] : undefined;
+        const fresh = coin === ASSET_MAP[round.asset] && now - round.expiresAt < 10_000 ? marks[round.asset] : undefined;
         if (fresh) expiryPrice = fresh;
         else continue; // candle not closed yet — retry on a later tick
       }
@@ -527,6 +555,7 @@ export async function engineTick(): Promise<TickResult> {
           startedAt: epoch * ROUND_MS,
           expiresAt: (epoch + 1) * ROUND_MS,
           strikePrice: mark,
+          feedCoin: ASSET_MAP[asset],
           status: 'open',
         }).onConflictDoNothing();
         const re = await db.select().from(engineRounds).where(eq(engineRounds.id, id));
@@ -536,6 +565,9 @@ export async function engineTick(): Promise<TickResult> {
       // Entry decision for flat open rounds: identical signal + sizing for
       // every level — participation gated only by daily quota and bankroll.
       const remainingS = (round.expiresAt - now) / 1000;
+      // Strike and mark must be the same market. A round opened before an
+      // instrument change would otherwise read the basis as near-certain edge.
+      if (roundCoin(asset, round.feedCoin) !== ASSET_MAP[asset]) continue;
       if (round.status === 'open' && !round.side && remainingS >= ENTRY_CUTOFF_S) {
         // Lockdown: powder stays dry. Stamp the reason so the round history
         // shows the engine sat out on purpose, then take no position.

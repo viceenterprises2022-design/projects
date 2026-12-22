@@ -181,6 +181,7 @@ export const engineRounds = sqliteTable('engine_rounds', {
   startedAt: integer('started_at').notNull(),
   expiresAt: integer('expires_at').notNull(),
   strikePrice: real('strike_price').notNull(),
+  feedCoin: text('feed_coin'), // Hyperliquid market the strike came from; null = pre-column (XAU was PAXG)
   status: text('status').notNull().default('open'), // 'open' | 'settled' | 'skipped'
   side: text('side'), // 'BUY' | 'SELL' | null while flat
   size: integer('size'),
@@ -250,6 +251,7 @@ export const levelLocks = sqliteTable('level_locks', {
   releasedAt: integer('released_at'),      // ms the lock expired
   releaseEquity: real('release_equity'),   // equity at release — re-baselines the threshold
   profitLockedAt: integer('profit_locked_at'), // ms the +28% ceiling was booked; sticky for the UTC day
+  dayResetAt: integer('day_reset_at'), // operator release: this tier's daily window restarts here
   updatedAt: integer('updated_at').notNull(),
 });
 
