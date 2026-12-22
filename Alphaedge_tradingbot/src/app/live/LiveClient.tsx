@@ -1,7 +1,8 @@
 "use client"
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react"
+import { Fragment, useCallback, useEffect, useState } from "react"
 import Link from "next/link"
+import { useHyperliquidFeed } from "@/lib/use-hyperliquid-feed"
 import ThemeToggle from "../ThemeToggle"
 import { signOutFromLive } from "./live-actions"
 
@@ -10,23 +11,16 @@ import { signOutFromLive } from "./live-actions"
 //
 // It renders the same numbers the desk does but exposes no controls: every
 // mutating endpoint is owner-gated server-side anyway, so this page simply
-// never asks for one. Two independent polls:
-//   /api/dashboard/prices — public Hyperliquid marks, 3s
+// never asks for one. Two independent feeds:
+//   useHyperliquidFeed    — marks streamed from Hyperliquid, REST fallback
 //   /api/engine/state     — viewer-gated engine snapshot, 5s (also ticks it)
 // ---------------------------------------------------------------------------
 
 const ASSETS = [
-  { key: "XAU", label: "XAU · GOLD", sub: "PAXG PROXY" },
+  { key: "XAU", label: "XAU · GOLD", sub: "HYPERLIQUID" },
   { key: "BTC-PERP", label: "BTC · PERP", sub: "HYPERLIQUID" },
   { key: "ETH-PERP", label: "ETH · PERP", sub: "HYPERLIQUID" },
 ] as const
-
-interface AssetContext {
-  change24hPct: number
-  fundingRate: number
-  openInterest: number
-  dayVolumeUsd: number
-}
 
 interface LevelState {
   level: number
@@ -112,39 +106,12 @@ export default function LiveClient({
   user: { name?: string | null; email?: string | null }
   isOwner: boolean
 }) {
-  const [prices, setPrices] = useState<Record<string, number>>({})
-  const [contexts, setContexts] = useState<Record<string, AssetContext>>({})
-  const [tickDir, setTickDir] = useState<Record<string, "up" | "down" | null>>({})
-  const [feedLive, setFeedLive] = useState(false)
+  const { prices, contexts, tickDir, ts: feedTs, error: feedError } = useHyperliquidFeed()
   const [engine, setEngine] = useState<EngineState | null>(null)
   const [engineError, setEngineError] = useState<string | null>(null)
   // null until mounted: both derive from Date.now(), which must not run during
   // server render or the markup mismatches on hydration.
   const [nowMs, setNowMs] = useState<number | null>(null)
-  const prevRef = useRef<Record<string, number>>({})
-
-  const syncPrices = useCallback(async (signal: AbortSignal) => {
-    try {
-      const res = await fetch("/api/dashboard/prices", { signal, cache: "no-store" })
-      const json = await res.json()
-      if (signal.aborted || !json?.success) return
-      const dirs: Record<string, "up" | "down" | null> = {}
-      for (const k of Object.keys(json.prices)) {
-        const prev = prevRef.current[k]
-        if (prev !== undefined && json.prices[k] !== prev) dirs[k] = json.prices[k] > prev ? "up" : "down"
-      }
-      prevRef.current = json.prices
-      setPrices(json.prices)
-      setContexts(json.contexts || {})
-      setFeedLive(true)
-      if (Object.keys(dirs).length) {
-        setTickDir(dirs)
-        setTimeout(() => { if (!signal.aborted) setTickDir({}) }, 750)
-      }
-    } catch {
-      if (!signal.aborted) setFeedLive(false)
-    }
-  }, [])
 
   const syncEngine = useCallback(async (signal: AbortSignal) => {
     try {
@@ -166,17 +133,14 @@ export default function LiveClient({
     const ac = new AbortController()
     const { signal } = ac
 
-    syncPrices(signal)
     syncEngine(signal)
 
-    const feed = setInterval(() => syncPrices(signal), 3000)
     const state = setInterval(() => syncEngine(signal), 5000)
     const clock = setInterval(() => setNowMs(Date.now()), 1000)
     setNowMs(Date.now())
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        syncPrices(signal)
         syncEngine(signal)
       }
     }
@@ -184,13 +148,13 @@ export default function LiveClient({
 
     return () => {
       ac.abort()
-      clearInterval(feed)
       clearInterval(state)
       clearInterval(clock)
       document.removeEventListener("visibilitychange", onVisible)
     }
-  }, [syncPrices, syncEngine])
+  }, [syncEngine])
 
+  const feedLive = !feedError && feedTs > 0 && nowMs !== null && nowMs - feedTs < 15_000
   const pnl = engine ? engine.bankroll - engine.bankrollBase : 0
   const pnlPct = engine && engine.bankrollBase > 0 ? (pnl / engine.bankrollBase) * 100 : 0
   const roundLeft = engine && nowMs !== null ? engine.roundEndsAt - nowMs : null

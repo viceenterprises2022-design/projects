@@ -134,7 +134,7 @@ export default function HomePage() {
           {[0, 1].map(dup => (
             <span key={dup} style={{ display: "inline" }}>
               {[
-                "XAU · GOLD (PAXG)",
+                "XAU · GOLD PERPETUAL",
                 "BTC · PERPETUAL",
                 "ETH · PERPETUAL",
                 "HYPERLIQUID L1 FEED",

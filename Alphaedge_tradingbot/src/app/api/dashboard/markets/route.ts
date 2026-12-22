@@ -1,13 +1,9 @@
 import { NextResponse } from 'next/server';
+import { DESK_COINS } from '@/lib/instruments';
 
 export const dynamic = 'force-dynamic';
 
-// XAU exposure proxied via PAXG (tokenized gold) on Hyperliquid.
-const ASSET_MAP: Record<string, string> = {
-  'BTC-PERP': 'BTC',
-  'ETH-PERP': 'ETH',
-  'XAU': 'PAXG',
-};
+const ASSET_MAP = DESK_COINS;
 
 interface Candle { t: number; o: number; h: number; l: number; c: number; v: number }
 
