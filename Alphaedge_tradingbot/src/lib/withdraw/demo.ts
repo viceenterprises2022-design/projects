@@ -1,6 +1,6 @@
 // "AlphaEdge Corporate (Demo)": a sample client so the /withdraw desk can be
 // shown end to end before real trading starts. Marked is_demo = 1, so wallet
-// sync, the Monday run and enforcement all skip it, and its tx hashes are
+// sync, the weekly run and enforcement all skip it, and its tx hashes are
 // tagged demo so they can never be mistaken for real TRC20 payments.
 //
 // Every figure is produced by the real engine (crystallise / payOffVenue), so
@@ -10,8 +10,8 @@ import { db } from '@/db';
 import {
   customers, customerRateChanges, customerState, withdrawAccounts, weeklySettlements, withdrawLedger, feePayments,
 } from '@/db/schema';
-import { eq } from 'drizzle-orm';
-import { crystallise, lastCompletedWeekIST, MICRO, payOffVenue, type WState } from './engine';
+import { and, desc, eq } from 'drizzle-orm';
+import { crystallise, isCutoff, lastCompletedWeekIST, MICRO, payOffVenue, type WState } from './engine';
 
 export const DEMO_EMAIL = 'corporate-demo@alphaedgeai.io';
 const DEMO_WALLET = '0x00000000000000000000000000000000a1e0de30';
@@ -22,14 +22,39 @@ const CAPITAL = 25_000 * MICRO;
 // Weekly equity changes: two losing weeks so the high-water mark is visible.
 const RETURNS = [0.032, 0.018, -0.024, 0.011, 0.040, 0.022, -0.009, 0.026];
 
-const demoHash = (n: number) => `demo${String(n).padStart(4, '0')}`.padEnd(64, '0');
+
+/**
+ * When the settlement day changes, a demo built on the old day would show
+ * weeks that no longer exist. The ledger is append-only, so the old demo is
+ * never edited: it is retired (closed, renamed, hidden from the desk) and a
+ * fresh one is built on the current cycle.
+ */
+async function retireMisalignedDemo(): Promise<boolean> {
+  const found = await db.select({ id: customers.id }).from(customers).where(eq(customers.email, DEMO_EMAIL)).limit(1);
+  if (!found[0]) return true;
+  const last = await db.select({ end: weeklySettlements.periodEnd }).from(weeklySettlements)
+    .where(eq(weeklySettlements.customerId, found[0].id)).orderBy(desc(weeklySettlements.periodEnd)).limit(1);
+  if (!last[0] || isCutoff(last[0].end)) return false; // aligned: keep it
+  const tag = Date.now().toString(16);
+  await db.update(customers).set({
+    status: 'closed', name: 'AlphaEdge Corporate (Demo, retired)',
+    email: `corporate-demo+retired-${tag}@alphaedgeai.io`,
+    walletAddress: '0x' + tag.padStart(40, 'd').slice(-40),
+    notes: 'Retired demo: built on the previous settlement day.',
+  }).where(and(eq(customers.id, found[0].id), eq(customers.isDemo, 1)));
+  return true;
+}
 
 export async function seedWithdrawDemo(nowMs = Date.now()): Promise<boolean> {
   if (process.env.WITHDRAW_DEMO === 'off') return false;
-  const found = await db.select({ id: customers.id }).from(customers).where(eq(customers.email, DEMO_EMAIL)).limit(1);
-  if (found[0]) return false;
+  if (!(await retireMisalignedDemo())) return false;
 
-  const id = 'demo-alphaedge-corporate';
+  const id = `demo-alphaedge-corporate-${Date.now().toString(36)}`;
+  // Demo payment refs are unique per build (a rebuild after a cycle change
+  // must not collide with the retired demo's rows) and never valid hex, so
+  // they can never be mistaken for, or collide with, a real Tron tx hash.
+  const build = id.slice(-8);
+  const demoHash = (n: number) => `demo${build}${String(n).padStart(4, '0')}`.padEnd(64, '0');
   const { end: lastEnd } = lastCompletedWeekIST(nowMs);
   const firstStart = lastEnd - WEEKS * 7 * DAY;
   const onboardedAt = firstStart;
@@ -100,7 +125,10 @@ export async function seedWithdrawDemo(nowMs = Date.now()): Promise<boolean> {
       id: sid, customerId: id, periodStart: start, periodEnd: end, pctBps: BPS, balanceMicro: balance,
       capitalBeforeMicro: before.capital, outstandingBeforeMicro: before.outstanding,
       profitMicro: c.profit, cutoffFeeMicro: c.fee, withdrawalFeeMicro: withdrawalFee, carriedMicro: 0, feeMicro: fee,
-      paidMicro: paid, waivedMicro: 0, dueAt: end + 3 * DAY, closedAt: paid ? end + DAY : null,
+      paidMicro: paid, waivedMicro: 0,
+      // The open demo invoice is always shown as current, never overdue: the
+      // demo is outside enforcement, so an overdue badge would contradict it.
+      dueAt: isLast ? Math.max(end + 3 * DAY, nowMs + 2 * DAY) : end + 3 * DAY, closedAt: paid ? end + DAY : null,
       status: fee === 0 ? 'NO_PROFIT' : paid >= fee ? 'PAID' : 'INVOICED',
       note: w === 2 ? 'Losing week: no fee, loss carried forward' : w === 3 ? 'Recovery below high-water mark: no fee' : null,
       createdAt: end, updatedAt: end,

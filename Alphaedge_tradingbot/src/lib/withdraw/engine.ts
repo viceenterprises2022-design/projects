@@ -8,7 +8,7 @@
 //   2. The fee rate is basis points per client (1000 = 10%). Set at
 //      onboarding, changed forward-only via customer_rate_changes, so clients
 //      on 10%, 20% or 50% share one engine.
-//   3. Crystallisation runs every Monday 00:00 IST, not only when the client
+//   3. Crystallisation runs every Friday 00:00 IST, not only when the client
 //      withdraws. That is the "withdraw every week" rule expressed in a
 //      non-custodial system: AlphaEdge holds trade-only keys and can never
 //      debit the wallet, so the week's fee is invoiced and paid in USDT TRC20.
@@ -100,7 +100,7 @@ export function deposit(s: WState, amount: number): WState {
 
 /**
  * Crystallise at a balance. `amount` is what leaves the wallet at the same
- * moment: 0 for the Monday run, the withdrawn amount for a client withdrawal.
+ * moment: 0 for the Friday run, the withdrawn amount for a client withdrawal.
  * Withdrawals therefore settle all profit first, exactly like the weekly run.
  */
 export function crystallise(s: WState, balanceBefore: number, amount: number, bps: number): Crystallisation {
@@ -152,19 +152,28 @@ export function payOnVenue(s: WState, amount: number): Application {
 }
 
 // ---------------------------------------------------------------------------
-// Calendar: weeks run Monday 00:00 IST -> next Monday 00:00 IST. IST has no
-// DST, so the +05:30 offset is exact.
+// Calendar: a settlement week runs Friday 00:00 IST -> next Friday 00:00 IST
+// (changed from Monday on 2026-12-22). IST has no DST, so +05:30 is exact.
+// The cron in vercel.json must fire just after this cutoff:
+//   Thursday 19:00 UTC = Friday 00:30 IST.
 // ---------------------------------------------------------------------------
 
 const IST = 330 * 60_000;
 const DAY = 86_400_000;
 
+/** JS weekday of the cutoff (0 = Sunday). */
+export const SETTLEMENT_WEEKDAY = 5;
+export const SETTLEMENT_DAY = 'Friday';
+
 export function lastCompletedWeekIST(nowMs: number): { start: number; end: number } {
   const ist = new Date(nowMs + IST);
-  const sinceMonday = (ist.getUTCDay() + 6) % 7;
-  const end = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - sinceMonday) - IST;
+  const sinceCutoffDay = (ist.getUTCDay() - SETTLEMENT_WEEKDAY + 7) % 7;
+  const end = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - sinceCutoffDay) - IST;
   return { start: end - 7 * DAY, end };
 }
+
+/** True when `ms` is exactly a settlement cutoff (Friday 00:00 IST). */
+export const isCutoff = (ms: number): boolean => lastCompletedWeekIST(ms).end === ms;
 
 export const nextCutoffIST = (nowMs: number): number => lastCompletedWeekIST(nowMs).end + 7 * DAY;
 
