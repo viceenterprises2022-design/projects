@@ -5,6 +5,7 @@ import Link from 'next/link';
 import ThemeToggle from '../ThemeToggle';
 import StatCard from '../admin/StatCard';
 import { shortAddr } from '@/lib/format';
+import { SETTLEMENT_DAY } from '@/lib/withdraw/engine';
 
 // /withdraw: weekly profit-share desk (owner) and statement (client).
 // All money is USDT. Equity is read from the client's own Hyperliquid wallet
@@ -136,7 +137,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
 
   return (
     <>
-      {c.isDemo && <Msg tone="warn" text="Demo account with sample data. It is skipped by wallet sync, the Monday settlement run and enforcement; payments shown are simulated." />}
+      {c.isDemo && <Msg tone="warn" text="Demo account with sample data. It is skipped by wallet sync, the weekly settlement run and enforcement; payments shown are simulated." />}
       {paused && <Msg tone="err" text={`Trading paused${c.pauseReason ? `: ${c.pauseReason.replace(/^ENFORCEMENT:\s*/, '')}` : ''}. ${owner ? '' : 'It resumes automatically once the amount due is paid.'}`} />}
       {owner && p.lastError && <Msg tone="err" text={`Last wallet sync failed: ${p.lastError}`} />}
       {msg && <Msg tone={msg.tone} text={msg.text} />}
@@ -147,7 +148,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
         <StatCard label="Profit this week" value={signed(p.profit)} tone={(p.profit ?? 0) > 0 ? 'pos' : (p.profit ?? 0) < 0 ? 'neg' : undefined} sub="unrealised, above capital" />
         <StatCard label={`AlphaEdge share (${c.profitSharePct}%)`} value={usdt(p.projectedFee)} tone="gold" sub="if the week closed now" />
         <StatCard label="Amount due" value={usdt(p.amountDue)} tone={p.amountDue > 0 ? (d.overdue ? 'neg' : 'gold') : 'pos'} sub={d.overdue ? 'overdue' : open ? `due by ${ist(open.dueAt)} IST` : 'nothing owed'} />
-        <StatCard label="Next settlement" value={countdown(d.nextCutoff, now)} tone="violet" sub={`Mon ${ist(d.nextCutoff)} IST`} />
+        <StatCard label="Next settlement" value={countdown(d.nextCutoff, now)} tone="violet" sub={`${SETTLEMENT_DAY.slice(0, 3)} ${ist(d.nextCutoff)} IST`} />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14, marginBottom: 14 }}>
@@ -166,7 +167,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
                 <Row k={`AlphaEdge share · ${c.profitSharePct}%`} v={usdt(fee)} color="var(--gold)" />
                 <Row k={owner ? 'Client keeps' : 'You keep'} v={usdt(keep)} color="var(--violet)" />
                 <div className="f-mono f-faint" style={{ fontSize: 10, marginTop: 10 }}>
-                  Billed every Monday 00:00 IST. A losing week costs nothing, and recovering a loss is never charged.
+                  Billed every {SETTLEMENT_DAY} 00:00 IST. A losing week costs nothing, and recovering a loss is never charged.
                   Withdrawing mid-week settles profit first at the same rate.
                 </div>
               </>
@@ -176,7 +177,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
 
         <div className="f-panel" style={{ padding: 16 }}>
           <div className="f-panel-head" style={{ padding: 0, marginBottom: 12 }}><h2 className="f-panel-title"><span className="f-serif-grad">Pay AlphaEdge · USDT TRC20</span></h2></div>
-          {p.amountDue <= 0 ? <div className="f-empty" style={{ textAlign: 'left' }}>Nothing due. The next invoice is raised Monday 00:00 IST if the week closes in profit.</div> : (
+          {p.amountDue <= 0 ? <div className="f-empty" style={{ textAlign: 'left' }}>Nothing due. The next invoice is raised {SETTLEMENT_DAY} 00:00 IST if the week closes in profit.</div> : (
             <>
               <Row k="Amount due" v={`${usdt(p.amountDue)} USDT`} color={d.overdue ? 'var(--oxide)' : 'var(--gold)'} />
               <Row k="Network" v="Tron (TRC20) · USDT" />
@@ -257,7 +258,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
               <th className="num">Profit</th><th className="num">Weekly fee</th><th className="num">Withdrawal fee</th><th className="num">Invoiced</th>
               <th className="num">Paid</th><th className="num">Due</th><th>Due by</th></tr></thead>
             <tbody>
-              {d.settlements.length === 0 && <tr><td colSpan={12} className="f-faint">No settlements yet. The first is raised the Monday after onboarding.</td></tr>}
+              {d.settlements.length === 0 && <tr><td colSpan={12} className="f-faint">No settlements yet. The first is raised the {SETTLEMENT_DAY} after onboarding.</td></tr>}
               {d.settlements.map(s => (
                 <tr key={s.id} title={s.note ?? ''}>
                   <td>{day(s.periodStart)} → {day(s.periodEnd)}</td>
@@ -287,7 +288,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
                   <td className="num">{l.profit === null ? '—' : signed(l.profit)}</td>
                   <td className="num" style={{ color: l.fee ? 'var(--gold)' : undefined }}>{l.fee ? usdt(l.fee) : '—'}</td>
                   <td className="num">{usdt(l.capitalAfter)}</td><td className="num">{usdt(l.dueAfter)}</td>
-                  <td className="f-faint">{l.ref.startsWith('week:') ? 'Monday run' : shortAddr(l.ref)}</td>
+                  <td className="f-faint">{l.ref.startsWith('week:') ? `${SETTLEMENT_DAY} run` : shortAddr(l.ref)}</td>
                 </tr>
               ))}
             </tbody>
@@ -353,7 +354,7 @@ function Desk({ book, open, reload }: { book: Book; open: (id: string) => void; 
     } catch (err: any) { setMsg({ tone: 'err', text: err.message }); } finally { setBusy(null); }
   };
   const runWeek = async () => {
-    if (!window.confirm('Run the Monday settlement for every client now? Weeks already settled are not billed again.')) return;
+    if (!window.confirm(`Run the ${SETTLEMENT_DAY} settlement for every client now? Weeks already settled are not billed again.`)) return;
     setBusy('run'); setMsg(null);
     try {
       const j = await call('/api/cron/weekly-settlement');
@@ -387,7 +388,7 @@ function Desk({ book, open, reload }: { book: Book; open: (id: string) => void; 
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
         <button className="f-btn" style={{ padding: '7px 14px', fontSize: 10 }} onClick={() => setShow(v => !v)}>{show ? 'CANCEL' : '+ ONBOARD CLIENT'}</button>
-        <button className="f-btn" style={{ padding: '7px 14px', fontSize: 10 }} onClick={runWeek} disabled={!!busy}>{busy === 'run' ? 'RUNNING…' : 'RUN MONDAY SETTLEMENT'}</button>
+        <button className="f-btn" style={{ padding: '7px 14px', fontSize: 10 }} onClick={runWeek} disabled={!!busy}>{busy === 'run' ? 'RUNNING…' : `RUN ${SETTLEMENT_DAY.toUpperCase()} SETTLEMENT`}</button>
         <span className="f-kicker" style={{ alignSelf: 'center' }}>Grace period {book.graceDays} days · trading pauses when a fee is overdue</span>
       </div>
 
@@ -491,7 +492,7 @@ export default function WithdrawClient() {
           </>
         ) : role === 'owner' && book ? (
           <>
-            <Header title="Withdraw desk" sub="WEEKLY PROFIT SHARE · USDT TRC20 · SETTLES MONDAY 00:00 IST"
+            <Header title="Withdraw desk" sub={`WEEKLY PROFIT SHARE · USDT TRC20 · SETTLES ${SETTLEMENT_DAY.toUpperCase()} 00:00 IST`}
               right={<><Link href="/demo" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>← COCKPIT</Link></>} />
             {error && <Msg tone="err" text={error} />}
             <Desk book={book} open={openClient} reload={loadBook} />

@@ -31,6 +31,14 @@ export const TAG_STYLE: Record<ChangeTag, string> = {
 };
 
 export const CHANGELOG: ChangeEntry[] = [
+  // ---------------------------------------------------------------- 22 Dec
+  {
+    date: '2026-12-22',
+    id: 'withdraw-cycle-friday',
+    tag: 'Improved',
+    title: 'Weekly profit share now settles on Friday',
+    body: 'The withdraw cycle moved from Monday to Friday. Each week now closes at Friday 00:00 IST and the invoice is raised at 00:30 IST. The first Friday cycle closes on 25 December; nothing already invoiced is billed again.',
+  },
   // ---------------------------------------------------------------- 21 Dec
   {
     date: '2026-12-21',

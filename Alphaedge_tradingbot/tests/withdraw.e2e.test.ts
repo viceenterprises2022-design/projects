@@ -136,7 +136,7 @@ test('mid-week withdrawal settles profit first and is invoiced exactly once', as
 
   const nextWeek = Date.now() + 7 * 86_400_000;
   const realNow = Date.now;
-  Date.now = () => nextWeek; // the Monday run's wallet read happens after that cutoff
+  Date.now = () => nextWeek; // the weekly run's wallet read happens after that cutoff
   let r;
   try { r = await svc.settleCustomerWeek(c.id, nextWeek, deps()); } finally { Date.now = realNow; }
   assert.equal(r.status, 'INVOICED');
@@ -178,4 +178,29 @@ test('each login sees exactly its own client record', async () => {
 
   assert.notEqual(await svc.customerForLogin('ravi@x.io'), asha.id);
   assert.equal(await svc.customerForLogin('ravi@x.io'), ravi.id);
+});
+
+test('demo built on an old settlement day is retired and rebuilt on Friday weeks', async () => {
+  const { customers, weeklySettlements } = schema;
+  const { eq, desc } = await import('drizzle-orm');
+  const { seedWithdrawDemo, DEMO_EMAIL } = await import('../src/lib/withdraw/demo');
+  const { isCutoff } = await import('../src/lib/withdraw/engine');
+  const cur = (await dbm.db.select().from(customers).where(eq(customers.email, DEMO_EMAIL)))[0];
+  // Simulate a demo built on Monday cutoffs by appending a Monday-aligned week.
+  const monday = Date.parse('2026-12-20T18:30:00Z');
+  await dbm.db.insert(weeklySettlements).values({
+    id: 'old-monday-week', customerId: cur.id, periodStart: monday - 7 * 86_400_000, periodEnd: monday + 30 * 86_400_000,
+    status: 'NO_PROFIT', pctBps: 1000, capitalBeforeMicro: 0, outstandingBeforeMicro: 0, dueAt: monday, createdAt: monday, updatedAt: monday,
+  });
+  assert.equal(await seedWithdrawDemo(), true, 'misaligned demo triggers a rebuild');
+  const all = await dbm.db.select().from(customers).where(eq(customers.isDemo, 1));
+  assert.equal(all.filter(c => c.status !== 'closed').length, 1);
+  const fresh = all.find(c => c.status !== 'closed')!;
+  assert.equal(fresh.email, DEMO_EMAIL);
+  const weeks = await dbm.db.select().from(weeklySettlements).where(eq(weeklySettlements.customerId, fresh.id)).orderBy(desc(weeklySettlements.periodEnd));
+  assert.equal(weeks.length, 8);
+  assert.ok(weeks.every(w => isCutoff(w.periodEnd) && isCutoff(w.periodStart)), 'every demo week starts and ends on a Friday cutoff');
+  assert.equal(await seedWithdrawDemo(), false, 'aligned demo is left alone');
+  const book = await svc.withdrawBook();
+  assert.equal(book.customers.filter(c => c.isDemo).length, 1, 'retired demo hidden from the desk');
 });

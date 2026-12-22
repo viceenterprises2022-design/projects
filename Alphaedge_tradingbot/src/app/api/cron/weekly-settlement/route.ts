@@ -7,7 +7,7 @@ import { syncCustomer, withLock } from '@/lib/customers';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-// Sunday 19:00 UTC = Monday 00:30 IST (vercel.json). Idempotent per client
+// Thursday 19:00 UTC = Friday 00:30 IST (vercel.json). Idempotent per client
 // and week: a re-run returns the stored status instead of billing twice.
 // Auth: Vercel cron bearer, or a signed-in owner triggering it by hand.
 export async function GET(req: NextRequest) {

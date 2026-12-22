@@ -143,7 +143,7 @@ export async function opsForFlow(customerId: string, pctFallback: number, s: WSt
 }
 
 // ---------------------------------------------------------------------------
-// Weekly run (Monday 00:30 IST cron)
+// Weekly run (Friday 00:30 IST cron)
 // ---------------------------------------------------------------------------
 
 export type WeeklyResult = { customerId: string; status: string; fee?: number; error?: string };
@@ -187,7 +187,7 @@ export async function settleCustomerWeek(customerId: string, nowMs: number,
 
     const balance = floatToMicro(st.lastBalance);
     // Window: from the end of this client's previous settlement (contiguous
-    // even if a Monday run was missed) to this cutoff.
+    // even if a weekly run was missed) to this cutoff.
     const prev = await db.select({ end: weeklySettlements.periodEnd }).from(weeklySettlements)
       .where(eq(weeklySettlements.customerId, customerId)).orderBy(desc(weeklySettlements.periodEnd)).limit(1);
     const windowStart = prev[0]?.end ?? 0;
@@ -205,7 +205,7 @@ export async function settleCustomerWeek(customerId: string, nowMs: number,
     // The invoice is ALL unbilled debt: amount due minus what open invoices
     // already cover. Deriving it from the account (not from summing events)
     // makes double-billing impossible, whatever the timing of withdrawals,
-    // prepayments or missed Monday runs. Invariant: outstanding >= openDue,
+    // prepayments, missed runs or a change of settlement day. Invariant: outstanding >= openDue,
     // because payments settle open invoices before anything else.
     const fee = Math.max(0, after.outstanding - openDue);
     const rest = Math.max(0, fee - cutoffFee);
@@ -430,6 +430,7 @@ export async function withdrawBook(nowMs = Date.now()) {
   const rows = await db.select().from(customers).orderBy(asc(customers.name));
   const out = [];
   for (const c of rows) {
+    if (c.isDemo && c.status === 'closed') continue; // retired demo records
     const d = await withdrawDetail(c.id, nowMs);
     if (!d) continue;
     const open = d.settlements.filter(s => s.status === 'INVOICED' || s.status === 'PARTIAL');
