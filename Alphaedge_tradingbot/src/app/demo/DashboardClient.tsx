@@ -1451,7 +1451,7 @@ export default function DashboardClient(
                   </span>
                 ) : (
                   <span className="f-kicker">
-                    {ls.base === null ? 'UNLIMITED CAPITAL' : `$${(ls.base / 1000).toFixed(0)}K${ls.level === 3 ? '+' : ''} CAPITAL`}
+                    {ls.base === null ? 'UNLIMITED CAPITAL' : `$${Number((ls.base / 1000).toFixed(1))}K${ls.level === 3 ? '+' : ''} CAPITAL`}
                   </span>
                 )}
               </div>
