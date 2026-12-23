@@ -7,9 +7,10 @@ import "../demo/demo.css"
 
 export const dynamic = "force-dynamic"
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
   const { user } = await getSessionInfo()
-  if (user) redirect("/demo")
+  const admin = (await searchParams).next === "/admin"
+  if (user) redirect(admin ? "/admin" : "/demo")
 
   return (
     <div className="fable">
@@ -30,10 +31,12 @@ export default async function LoginPage() {
         <div className="f-panel" style={{ width: "min(400px, 92vw)", padding: "28px 26px", textAlign: "center" }}>
           <div className="f-serif-grad" style={{ fontSize: 34, fontStyle: "normal", marginBottom: 10 }}>Operator Sign-In</div>
           <p style={{ margin: "0 0 22px", fontSize: 12.5, lineHeight: 1.7, color: "var(--ivory-dim)" }}>
-            Sign in with Google to access the demo desk. Viewing is limited to
-            invited accounts; the operator manages the access list.
+            {admin
+              ? "Sign in with Google to open the AlphaEdge admin portal. Owner accounts only."
+              : "Sign in with Google to access the demo desk. Viewing is limited to invited accounts; the operator manages the access list."}
           </p>
           <form action={handleGoogleSignIn}>
+            {admin && <input type="hidden" name="next" value="/admin" />}
             <button type="submit" className="f-btn primary" style={{ width: "100%", padding: "12px 16px", fontSize: 12 }}>
               CONTINUE WITH GOOGLE
             </button>

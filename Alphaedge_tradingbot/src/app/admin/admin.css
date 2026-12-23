@@ -1,0 +1,55 @@
+/* Admin portal layout. Colours come from the desk tokens in demo.css. */
+.ap-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; padding: 18px 0 14px; }
+.ap-title { font-size: 18px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
+.ap-sub { font-size: 12px; color: var(--ivory-dim); margin-top: 3px; overflow-wrap: anywhere; }
+.ap-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ap-pages { display: flex; flex-wrap: wrap; gap: 6px 20px; padding: 0 0 12px; }
+.ap-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.ap-nav { display: flex; gap: 2px; border-bottom: 1px solid var(--hairline-strong); overflow-x: auto; max-width: 100%; }
+.ap-nav button { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--ivory-dim); font: inherit; font-size: 13.5px; font-weight: 500; padding: 10px 14px; cursor: pointer; white-space: nowrap; }
+.ap-nav button:hover { color: var(--ivory); }
+.ap-nav button[aria-selected="true"] { color: var(--ivory); border-bottom-color: var(--gold); }
+.ap-scope { display: inline-flex; border: 1px solid var(--hairline-strong); border-radius: 8px; overflow: hidden; }
+.ap-scope button { appearance: none; border: 0; background: none; color: var(--ivory-dim); font: inherit; font-size: 12.5px; padding: 7px 13px; cursor: pointer; }
+.ap-scope button[aria-pressed="true"] { background: var(--ink-3); color: var(--ivory); }
+.fable :is(.ap-nav, .ap-scope) button:focus-visible, .fable .f-btn:focus-visible { outline: 2px solid var(--azure); outline-offset: -2px; }
+
+.ap-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.ap-kpi { border: 1px solid var(--hairline); border-radius: 12px; background: var(--ink-1); padding: 15px 16px; min-width: 0; }
+.ap-kpi .l { font-size: 12.5px; color: var(--ivory-dim); }
+.ap-kpi .v { font-size: 25px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; margin: 6px 0 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ap-kpi .s { font-size: 12px; color: var(--ivory-dim); line-height: 1.45; }
+.ap-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.ap-card { border: 1px solid var(--hairline); border-radius: 12px; background: var(--ink-1); padding: 16px 18px; min-width: 0; margin-bottom: 16px; }
+.ap-grid .ap-card { margin-bottom: 0; }
+.ap-card h2 { font-size: 14.5px; font-weight: 600; margin: 0; }
+.ap-card .note { font-size: 12.5px; color: var(--ivory-dim); margin: 4px 0 0; line-height: 1.5; max-width: 78ch; }
+.ap-card .body { margin-top: 14px; }
+.ap-scroll { overflow-x: auto; }
+.ap-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ap-table th { text-align: left; font-size: 12px; font-weight: 500; color: var(--ivory-dim); padding: 7px 12px 7px 0; border-bottom: 1px solid var(--hairline-strong); white-space: nowrap; }
+.ap-table td { padding: 9px 12px 9px 0; border-bottom: 1px solid var(--hairline); vertical-align: top; white-space: nowrap; }
+.ap-table tr:last-child td { border-bottom: 0; }
+.ap-table :is(th, td).n { text-align: right; padding-right: 0; padding-left: 14px; }
+.ap-table .wrap { white-space: normal; min-width: 170px; }
+.ap-table small { display: block; font-size: 12px; color: var(--ivory-dim); margin-top: 2px; white-space: normal; }
+.ap-state { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ap-state i { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+.ap-alerts { list-style: none; margin: 0; padding: 0; }
+.ap-alerts li { display: flex; gap: 12px; align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--hairline); font-size: 13.5px; line-height: 1.45; }
+.ap-alerts li:last-child { border-bottom: 0; }
+.ap-alerts .ap-state { min-width: 76px; font-size: 12.5px; }
+.ap-alerts span.t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ap-link { appearance: none; background: none; border: 0; padding: 0; color: var(--azure); font: inherit; font-size: 12.5px; cursor: pointer; text-decoration: none; white-space: nowrap; }
+.ap-link:hover { text-decoration: underline; }
+.ap-empty { font-size: 13.5px; line-height: 1.6; color: var(--ivory-dim); margin: 0; max-width: 72ch; }
+.ap-code { margin: 12px 0 0; padding: 13px 15px; background: var(--ink-1); border: 1px solid var(--hairline); border-radius: 8px; font-family: var(--font-mono), monospace; font-size: 12px; line-height: 1.6; overflow-x: auto; color: var(--ivory); }
+.ap-meter { height: 6px; border-radius: 99px; background: var(--ink-3); overflow: hidden; min-width: 90px; margin-top: 6px; }
+.ap-meter > div { height: 100%; background: var(--azure); }
+.ap-chart { position: relative; }
+.ap-chart svg { display: block; width: 100%; touch-action: pan-y; }
+.ap-chart text { fill: var(--ivory-dim); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ap-tip { position: absolute; top: 0; pointer-events: none; background: var(--ink-0); border: 1px solid var(--hairline-strong); border-radius: 8px; padding: 7px 10px; font-size: 12px; white-space: nowrap; }
+.ap-tip b { display: block; font-size: 13px; }
+@media (max-width: 1000px) { .ap-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ap-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 520px) { .ap-kpis { gap: 8px; } .ap-kpi { padding: 12px; } .ap-kpi .v { font-size: 20px; } .ap-card { padding: 14px; } }

@@ -3,6 +3,7 @@ import { initDb } from '@/db/init';
 import { getSessionInfo } from '@/lib/authz';
 import { runEnforcement, runWeekly } from '@/lib/withdraw/service';
 import { syncCustomer, withLock } from '@/lib/customers';
+import { recordJob } from '@/lib/admin/jobs';
 import { cutoffJustPassed } from '@/lib/withdraw/engine';
 
 export const dynamic = 'force-dynamic';
@@ -18,14 +19,20 @@ export async function GET(req: NextRequest) {
   let ok = isCron;
   if (!ok) ok = (await getSessionInfo()).isOwner;
   if (!ok) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const t0 = Date.now();
   try {
     const now = Date.now();
     if (isCron && !cutoffJustPassed(now)) return NextResponse.json({ ok: true, skipped: 'no cutoff in the last 2 hours' });
     await initDb();
     const results = await runWeekly(now, { sync: syncCustomer, withLock });
     const enforcement = await runEnforcement(now);
+    const failed = results.filter(r => r.status === 'ERROR' || r.status === 'SYNC_FAILED');
+    await recordJob('weekly-settlement', t0, {
+      ok: !failed.length, error: failed[0]?.error ?? failed[0]?.status, detail: `${results.length} clients, ${failed.length} failed`,
+    });
     return NextResponse.json({ ok: true, results, enforcement });
   } catch (e: any) {
+    await recordJob('weekly-settlement', t0, { ok: false, error: e.message });
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 }

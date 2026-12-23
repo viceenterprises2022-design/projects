@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { engineTick, getMarks, ENGINE_PARAMS, ROUND_MS } from '@/lib/engine';
 import { requireViewer } from '@/lib/authz';
+import { recordEngineTick } from '@/lib/admin/jobs';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,7 +22,15 @@ export async function GET() {
     // the canonical engine trading — but only invited viewers get the data.
     let body = snapshot && Date.now() - snapshot.at < SNAPSHOT_TTL_MS ? snapshot.body : null;
     if (!body) {
-      const tick = await engineTick();
+      const t0 = Date.now();
+      let tick;
+      try {
+        tick = await engineTick();
+      } catch (e: any) {
+        await recordEngineTick(t0, [e.message || 'Engine tick failed'], 'Tick stopped early');
+        throw e;
+      }
+      after(() => recordEngineTick(t0, tick.errors, `${tick.settled} trades settled`));
       let marks: Record<string, number> = {};
       try { marks = await getMarks(); } catch { /* reported in tick.errors */ }
       body = {
