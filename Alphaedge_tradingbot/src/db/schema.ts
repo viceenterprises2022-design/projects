@@ -456,3 +456,85 @@ export const withdrawAudit = sqliteTable('withdraw_audit', {
   payload: text('payload'),
   at: integer('at').notNull(),
 });
+
+// ---------------------------------------------------------------------------
+// Admin portal (migration 0027). See docs/ADMIN_PORTAL.md.
+// ---------------------------------------------------------------------------
+
+// Registry of AI agents, created by the first run an agent reports.
+export const agents = sqliteTable('agents', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  purpose: text('purpose'),
+  expectedEveryMin: integer('expected_every_min'), // null = on demand, never "late"
+  dailyTokenBudget: integer('daily_token_budget'),
+  lastRunAt: integer('last_run_at'),
+  lastStatus: text('last_status'),
+  lastError: text('last_error'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+// One row per model call or agent run. The caller supplies the id, so a
+// retried report is a no-op.
+export const agentRuns = sqliteTable('agent_runs', {
+  id: text('id').primaryKey(),
+  agentId: text('agent_id').notNull(),
+  day: text('day').notNull(), // IST
+  model: text('model').notNull(),
+  status: text('status').notNull(), // 'ok' | 'error'
+  startedAt: integer('started_at').notNull(),
+  durationMs: integer('duration_ms').notNull().default(0),
+  inputTokens: integer('input_tokens').notNull().default(0), // uncached input only
+  outputTokens: integer('output_tokens').notNull().default(0),
+  cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
+  cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+  costMicro: integer('cost_micro'), // micro-USD; null = no known price for the model
+  error: text('error'),
+  createdAt: integer('created_at').notNull(),
+});
+
+// Maintained by trigger trg_agent_runs_rollup. Never written by app code.
+export const agentDaily = sqliteTable('agent_daily', {
+  day: text('day').notNull(),
+  agentId: text('agent_id').notNull(),
+  model: text('model').notNull(),
+  runs: integer('runs').notNull().default(0),
+  errors: integer('errors').notNull().default(0),
+  durationMs: integer('duration_ms').notNull().default(0),
+  maxDurationMs: integer('max_duration_ms').notNull().default(0),
+  inputTokens: integer('input_tokens').notNull().default(0),
+  outputTokens: integer('output_tokens').notNull().default(0),
+  cacheReadTokens: integer('cache_read_tokens').notNull().default(0),
+  cacheWriteTokens: integer('cache_write_tokens').notNull().default(0),
+  costMicro: integer('cost_micro').notNull().default(0),
+  unpricedRuns: integer('unpriced_runs').notNull().default(0),
+}, t => ({ pk: primaryKey({ columns: [t.day, t.agentId, t.model] }) }));
+
+export const jobHealth = sqliteTable('job_health', {
+  job: text('job').primaryKey(),
+  lastRunAt: integer('last_run_at').notNull(),
+  lastOkAt: integer('last_ok_at'),
+  lastErrorAt: integer('last_error_at'),
+  lastError: text('last_error'),
+  lastDurationMs: integer('last_duration_ms').notNull().default(0),
+  lastDetail: text('last_detail'),
+  runs: integer('runs').notNull().default(0),
+  failures: integer('failures').notNull().default(0),
+});
+
+export const tradeDaily = sqliteTable('trade_daily', {
+  epoch: integer('epoch').notNull(),
+  day: text('day').notNull(), // IST, closed days only
+  level: integer('level').notNull(),
+  asset: text('asset').notNull(),
+  n: integer('n').notNull(),
+  wins: integer('wins').notNull(),
+  grossWin: real('gross_win').notNull(),
+  grossLoss: real('gross_loss').notNull(),
+}, t => ({ pk: primaryKey({ columns: [t.epoch, t.day, t.level, t.asset] }) }));
+
+export const tradeDailyState = sqliteTable('trade_daily_state', {
+  epoch: integer('epoch').primaryKey(),
+  closedUntil: integer('closed_until').notNull(), // ms; every trade before this is in trade_daily
+});

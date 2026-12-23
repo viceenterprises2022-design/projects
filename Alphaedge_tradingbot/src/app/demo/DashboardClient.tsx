@@ -1594,6 +1594,7 @@ export default function DashboardClient(
                 >
                   {resetting ? 'RESETTING…' : 'RESET DESK'}
                 </button>
+                <Link href="/admin" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }} title="Clients, agents, tokens and backend health">ADMIN</Link>
                 <Link href="/admin/users" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }} title="Approve, revoke and block desk access">ACCESS</Link>
                 <Link href="/admin/ledger" className="f-btn" style={{ padding: '5px 12px', fontSize: 9.5, textDecoration: 'none' }}>LEDGER</Link>
               </>
