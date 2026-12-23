@@ -23,5 +23,17 @@ export const pct = (n: number) => `${n.toFixed(1)}%`;
 export const int = (n: number) => n.toLocaleString();
 export const fmtPf = (pf: number | null) => pf === null ? '∞' : pf.toFixed(2);
 export const pfOk = (pf: number | null) => pf === null || pf >= 1;
-export const fmtTime = (ms: number) => new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+
+// Every timestamp on the platform is UTC. Use these helpers, never the
+// toLocale*String family without a timeZone: that renders in the viewer's own
+// zone, so the same trade showed 17:20 on one page and 22:50 on another.
+const iso = (ms: number) => Number.isFinite(ms) ? new Date(ms).toISOString().replace('T', ' ') : null;
+/** 2026-12-23 17:20:00, for columns whose header already says (UTC). */
+export const utcStamp = (ms: number) => iso(ms)?.slice(0, 19) ?? '—';
+/** 17:20:00 */
+export const utcClock = (ms: number) => iso(ms)?.slice(11, 19) ?? '—';
+/** 2026-12-23 */
+export const utcDay = (ms: number) => iso(ms)?.slice(0, 10) ?? '—';
+/** 2026-12-23 17:20 UTC */
+export const fmtTime = (ms: number) => { const s = iso(ms); return s ? `${s.slice(0, 16)} UTC` : '—'; };
 export const shortAddr = (a: string) => a ? `${a.slice(0, 6)}…${a.slice(-4)}` : '';

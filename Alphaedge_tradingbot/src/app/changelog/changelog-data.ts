@@ -31,13 +31,28 @@ export const TAG_STYLE: Record<ChangeTag, string> = {
 };
 
 export const CHANGELOG: ChangeEntry[] = [
+  // ---------------------------------------------------------------- 23 Dec
+  {
+    date: '2026-12-23',
+    id: 'withdraw-cutoff-friday-utc',
+    tag: 'Improved',
+    title: 'Weekly profit share moves to Friday 00:00 UTC',
+    body: 'From 1 January 2027 each week closes at Friday 00:00 UTC and the invoice is raised at 00:30 UTC. The cycle closing on 24 December at 18:30 UTC is unchanged. The week after it runs 5.5 hours longer to line up with the new cutoff, and no profit is billed twice.',
+  },
+  {
+    date: '2026-12-23',
+    id: 'all-times-utc',
+    tag: 'Fixed',
+    title: 'Every time on the platform is now UTC',
+    body: 'The trade log, clocks, daily P&L calendar and withdraw desk used to mix UTC, India time and your own device time, so one trade could show two different times. Everything is now shown in UTC. Calendar days also run midnight to midnight UTC, so daily totals may shift slightly between neighbouring days. No trade or balance changed.',
+  },
   // ---------------------------------------------------------------- 22 Dec
   {
     date: '2026-12-22',
     id: 'withdraw-cycle-friday',
     tag: 'Improved',
     title: 'Weekly profit share now settles on Friday',
-    body: 'The withdraw cycle moved from Monday to Friday. Each week now closes at Friday 00:00 IST and the invoice is raised at 00:30 IST. The first Friday cycle closes on 25 December; nothing already invoiced is billed again.',
+    body: 'The withdraw cycle moved from Monday to Friday. Each week now closes at Thursday 18:30 UTC (the start of Friday in India) and the invoice is raised at 19:00 UTC. The first new cycle closes on 24 December; nothing already invoiced is billed again.',
   },
   // ---------------------------------------------------------------- 21 Dec
   {
@@ -45,7 +60,7 @@ export const CHANGELOG: ChangeEntry[] = [
     id: 'analytics-renamed-console-pnl-calendar',
     tag: 'New',
     title: 'Analytics is now Console, with a daily P&L calendar',
-    body: 'The analytics page moved to /console (old links redirect). It opens with a calendar of realised profit and loss, one square per day in IST, shaded by size, filterable by tier, symbol, side and date range. Hover a day for its result; click it to see that day on its own.',
+    body: 'The analytics page moved to /console (old links redirect). It opens with a calendar of realised profit and loss, one square per UTC day, shaded by size, filterable by tier, symbol, side and date range. Hover a day for its result; click it to see that day on its own.',
   },
   // ---------------------------------------------------------------- 26 Jul
   {

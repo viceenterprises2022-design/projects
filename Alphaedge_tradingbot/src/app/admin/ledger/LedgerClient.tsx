@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import ThemeToggle from '../../ThemeToggle';
+import { utcClock, utcStamp } from '@/lib/format';
 
 // Owner-only full ledger. NO polling — one bounded fetch per user action
 // (filter change, page change, manual refresh). CSV export is one query.
@@ -78,7 +79,7 @@ export default function LedgerClient() {
               ))}
             </div>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              {loadedAt && <span className="f-kicker">LOADED {loadedAt.toLocaleTimeString(undefined, { hour12: false })}</span>}
+              {loadedAt && <span className="f-kicker">LOADED {utcClock(loadedAt.getTime())} UTC</span>}
               <button className="f-btn" style={{ padding: '5px 13px', fontSize: 9.5 }} onClick={() => load(level, page)} disabled={loading}>
                 {loading ? 'LOADING…' : 'REFRESH'}
               </button>
@@ -108,7 +109,7 @@ export default function LedgerClient() {
                     <tr key={r.id}>
                       <td><span className={`f-tag ${r.level === 4 ? 'azure' : 'dim'}`}>{tierName(r.level)}</span></td>
                       <td className="f-mono">#{r.roundId}</td>
-                      <td className="f-mono" style={{ whiteSpace: 'nowrap' }}>{new Date(r.createdAt).toISOString().replace('T', ' ').slice(0, 19)}</td>
+                      <td className="f-mono" style={{ whiteSpace: 'nowrap' }}>{utcStamp(r.createdAt)}</td>
                       <td>{r.asset}</td>
                       <td><span className={`f-tag ${r.side === 'BUY' ? 'win' : 'loss'}`}>{r.side}</span></td>
                       <td className="num f-mono">{fmtUsd(r.strikePrice)}</td>

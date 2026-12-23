@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 
 import { handleSignOut } from '@/app/auth-actions';
+import { utcClock, utcStamp } from '@/lib/format';
 
 // ---------------------------------------------------------------------------
 // Model math (all readouts derive from these — no invented numbers)
@@ -119,13 +120,6 @@ function fmtCompact(n: number | undefined | null) {
 
 function levelLabel(l: number | undefined) {
   return l === 4 ? 'GOLD' : `LEVEL ${l ?? '—'}`;
-}
-
-function fmtTime(epochMs: number) {
-  if (!Number.isFinite(epochMs)) return '—';
-  return new Date(epochMs).toLocaleString(undefined, {
-    month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-  });
 }
 
 // Canvas palette (matches demo.css tokens)
@@ -304,7 +298,7 @@ export default function DashboardClient(
 
   // ---- Wall clock ----
   useEffect(() => {
-    const t = setInterval(() => setClock(new Date().toLocaleTimeString(undefined, { hour12: false })), 1000);
+    const t = setInterval(() => setClock(`${utcClock(Date.now())} UTC`), 1000);
     return () => clearInterval(t);
   }, []);
 
@@ -372,7 +366,7 @@ export default function DashboardClient(
 
   // ---- Canonical engine sync: the server trades; viewers observe ----
   const pushEngineLog = useCallback((type: string, msg: string) => {
-    const time = new Date().toLocaleTimeString(undefined, { hour12: false });
+    const time = utcClock(Date.now());
     setSimLogs(prev => {
       const updated = [...prev, { time, type, msg }];
       if (updated.length > 60) updated.shift();
@@ -905,7 +899,7 @@ export default function DashboardClient(
     prevRoundsRef.current = {};
 
     const addSimLog = (type: string, msg: string) => {
-      const time = new Date().toLocaleTimeString(undefined, { hour12: false });
+      const time = utcClock(Date.now());
       setSimLogs(prev => {
         const updated = [...prev, { time, type, msg }];
         if (updated.length > 60) updated.shift();
@@ -1383,11 +1377,11 @@ export default function DashboardClient(
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
         {(engineState?.levels || [4, 1, 2, 3].map(l => ({ level: l }))).map((ls: any) => {
           const selected = levelView === ls.level;
-          // Quota spent → tier is closed until the daily 13:00 UTC roll (fresh
-          // book at the doorstep of the US session, where liquidity peaks).
+          // Quota spent → tier is closed until the daily 00:00 UTC roll. The
+          // fallback only covers the moment before engine state has loaded.
           // The masthead clock ticks state every second, so this re-renders live.
           const exhausted = ls.dailyTrades != null && ls.tradesToday != null && ls.tradesToday >= ls.dailyTrades;
-          const fallbackReset = (() => { const t = new Date().setUTCHours(13, 0, 0, 0); return t > Date.now() ? t : t + 86_400_000; })();
+          const fallbackReset = (() => { const t = new Date().setUTCHours(0, 0, 0, 0); return t > Date.now() ? t : t + 86_400_000; })();
           const resetAt = engineState?.quotaResetAt ?? fallbackReset;
           const restMs = Math.max(0, resetAt - Date.now());
           const hh = String(Math.floor(restMs / 3_600_000)).padStart(2, '0');
@@ -1798,7 +1792,7 @@ export default function DashboardClient(
                   <span><b>OI</b> {ctx ? fmtCompact(ctx.openInterest) : '—'}</span>
                   <span><b>VOL24H</b> {ctx ? '$' + fmtCompact(ctx.dayVolumeUsd) : '—'}</span>
                   <span><b>σ24H</b> {markets?.markets?.[asset]?.realizedVolPct ? markets.markets[asset].realizedVolPct.toFixed(1) + '%' : '—'}</span>
-                  <span style={{ color: 'var(--sage)' }}><b>SYNC</b> {seenAt[asset] ? new Date(seenAt[asset]).toLocaleTimeString(undefined, { hour12: false }) : 'connecting…'}</span>
+                  <span style={{ color: 'var(--sage)' }}><b>SYNC</b> {seenAt[asset] ? `${utcClock(seenAt[asset])} UTC` : 'connecting…'}</span>
                 </div>
               </div>
             );
@@ -2100,7 +2094,7 @@ export default function DashboardClient(
                           {data.orders.map((ord: any) => (
                             <tr key={ord.id}>
                               <td><span className={`f-tag ${ord.side === 'buy' ? 'win' : 'loss'}`}>{ord.side.toUpperCase()}</span></td>
-                              <td className="f-faint">{fmtTime(ord.submittedAt)}</td>
+                              <td className="f-faint">{utcStamp(ord.submittedAt)} UTC</td>
                               <td className="num">{ord.qty.toFixed(4)}</td>
                               <td className="num f-azure">{fmtUsd(ord.price)}</td>
                               <td className="num">
@@ -2122,7 +2116,7 @@ export default function DashboardClient(
                     <div style={{ maxHeight: 220, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 7 }}>
                       {data.riskEvents.map((evt: any) => (
                         <div key={evt.id} className="f-mono" style={{ fontSize: 10.5, display: 'flex', gap: 10, lineHeight: 1.5 }}>
-                          <span className="f-faint" style={{ whiteSpace: 'nowrap' }}>{fmtTime(evt.timestamp)}</span>
+                          <span className="f-faint" style={{ whiteSpace: 'nowrap' }}>{utcStamp(evt.timestamp)} UTC</span>
                           <span><b className="f-neg">{evt.type.toUpperCase()}</b> <span className="f-dim">{evt.detail}</span></span>
                         </div>
                       ))}
@@ -2156,7 +2150,7 @@ export default function DashboardClient(
                   {(() => { const ls = engineState?.levels?.find((l: any) => l.level === levelView); if (!ls) return '—'; return ls.base === null ? '∞' : fmtUsd(ls.bankroll); })()}
                 </div>
                 <div className="f-stat-sub">
-                  {engineState ? `Since ${fmtTime(engineState.demoStartedAt)} · trades today ${engineState.levels?.find((l: any) => l.level === levelView)?.tradesToday ?? '—'}/${(() => { const d = engineState.levels?.find((l: any) => l.level === levelView)?.dailyTrades; return d === null ? '∞' : d ?? '—'; })()}` : 'Syncing canonical engine…'}
+                  {engineState ? `Since ${utcStamp(engineState.demoStartedAt)} UTC · trades today ${engineState.levels?.find((l: any) => l.level === levelView)?.tradesToday ?? '—'}/${(() => { const d = engineState.levels?.find((l: any) => l.level === levelView)?.dailyTrades; return d === null ? '∞' : d ?? '—'; })()}` : 'Syncing canonical engine…'}
                 </div>
                 <div style={{ marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   <span className="f-chip">W/L <b className="f-pos">{dbStats?.wins ?? 0}</b>/<b className="f-neg">{dbStats?.losses ?? 0}</b></span>
@@ -2646,7 +2640,7 @@ export default function DashboardClient(
                     <tr>
                       <th>Lvl</th>
                       <th>Round</th>
-                      <th>Settled At</th>
+                      <th>Settled (UTC)</th>
                       <th className="num">Strike</th>
                       <th className="num">Expiry</th>
                       <th>Side</th>
@@ -2665,7 +2659,7 @@ export default function DashboardClient(
                         <tr key={trade.id || `${trade.asset}-${trade.roundId}-${trade.createdAt}`}>
                           <td>{trade.level ? <span className={`f-tag ${trade.level === 4 ? 'win' : trade.level === 3 ? 'gold' : trade.level === 2 ? 'violet' : 'azure'}`}>{trade.level === 4 ? 'GOLD PRO' : `L${trade.level}`}</span> : <span className="f-tag dim">—</span>}</td>
                           <td style={{ color: 'var(--ivory)' }}>#{trade.roundId}</td>
-                          <td className="f-faint">{fmtTime(trade.createdAt)}</td>
+                          <td className="f-faint">{utcStamp(trade.createdAt)}</td>
                           <td className="num f-gold">{fmtUsd(trade.strikePrice)}</td>
                           <td className="num f-azure">{fmtUsd(trade.expiryPrice)}</td>
                           <td><span className={`f-tag ${trade.side === 'BUY' ? 'win' : 'loss'}`}>{trade.side}</span></td>

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  crystallise, deposit, feeOf, isCutoff, lastCompletedWeekIST, MICRO, nextCutoffIST, payOffVenue, payOnVenue, pctToBps,
+  crystallise, cutoffJustPassed, deposit, feeOf, isCutoff, lastCompletedWeek, MICRO, nextCutoff, payOffVenue, payOnVenue, pctToBps,
   profitOf, projectedFee, toMicro, isTronAddress, isTronTxHash, type WState,
 } from '../src/lib/withdraw/engine';
 
@@ -79,19 +79,42 @@ test('micro precision and floor rounding', () => {
   assert.equal(feeOf(999, 1000), 99);
 });
 
-test('IST calendar: Friday 00:30 IST run (Thu 19:00 UTC) sees the week that just closed', () => {
-  // Thu 24 Dec 2026 19:00 UTC = Fri 25 Dec 00:30 IST
-  const { start: s, end } = lastCompletedWeekIST(Date.parse('2026-12-24T19:00:00Z'));
-  assert.equal(new Date(end).toISOString(), '2026-12-24T18:30:00.000Z');   // Fri 25 Dec 00:00 IST
-  assert.equal(new Date(s).toISOString(), '2026-12-17T18:30:00.000Z');     // Fri 18 Dec 00:00 IST
-  assert.ok(isCutoff(end));
-  assert.ok(!isCutoff(Date.parse('2026-12-20T18:30:00Z')), 'Monday 00:00 IST is no longer a cutoff');
+const T = Date.parse, isoOf = (ms: number) => new Date(ms).toISOString();
+
+test('calendar: the 24 Dec 2026 run is unchanged by the move to UTC', () => {
+  const w = lastCompletedWeek(T('2026-12-24T19:00:00Z'));
+  assert.equal(isoOf(w.start), '2026-12-17T18:30:00.000Z');
+  assert.equal(isoOf(w.end), '2026-12-24T18:30:00.000Z');
+  assert.equal(isoOf(lastCompletedWeek(T('2026-12-24T18:29:59Z')).end), '2026-12-17T18:30:00.000Z');
+  assert.equal(isoOf(nextCutoff(T('2026-12-23T18:00:00Z'))), '2026-12-24T18:30:00.000Z');
+  assert.ok(!isCutoff(T('2026-12-20T18:30:00Z')), 'Monday is not a cutoff');
 });
 
-test('IST calendar: next cutoff is the coming Friday 00:00 IST, including just before and after it', () => {
-  assert.equal(new Date(nextCutoffIST(Date.parse('2026-12-22T09:30:00Z'))).toISOString(), '2026-12-24T18:30:00.000Z'); // Tue 15:00 IST
-  assert.equal(new Date(nextCutoffIST(Date.parse('2026-12-24T18:29:59Z'))).toISOString(), '2026-12-24T18:30:00.000Z'); // Thu 23:59:59 IST
-  assert.equal(new Date(nextCutoffIST(Date.parse('2026-12-24T18:30:00Z'))).toISOString(), '2026-12-31T18:30:00.000Z'); // exactly at cutoff
+test('calendar: from 1 Jan 2027 weeks close Friday 00:00 UTC', () => {
+  assert.equal(isoOf(nextCutoff(T('2026-12-24T18:30:00Z'))), '2027-01-01T00:00:00.000Z');
+  assert.ok(!isCutoff(T('2026-12-31T18:30:00Z')), 'old cutoff no longer applies');
+  assert.deepEqual(lastCompletedWeek(T('2027-01-01T00:30:00Z')), { start: T('2026-12-24T18:30:00Z'), end: T('2027-01-01T00:00:00Z') });
+  assert.deepEqual(lastCompletedWeek(T('2027-01-08T00:30:00Z')), { start: T('2027-01-01T00:00:00Z'), end: T('2027-01-08T00:00:00Z') });
+  assert.equal(new Date(T('2027-01-08T00:00:00Z')).getUTCDay(), 5);
+});
+
+test('calendar: weeks are contiguous, with no gap or overlap across the change', () => {
+  let w = lastCompletedWeek(T('2027-03-01T00:00:00Z'));
+  for (let i = 0; i < 20; i++) {
+    const p = lastCompletedWeek(w.start);
+    assert.equal(p.end, w.start); assert.equal(nextCutoff(p.end), w.end); assert.ok(isCutoff(w.end));
+    w = p;
+  }
+});
+
+test('cron: only the firing right after a real cutoff settles', () => {
+  const run = (s: string) => cutoffJustPassed(T(s));
+  assert.ok(run('2026-12-24T19:00:30Z'));
+  assert.ok(!run('2026-12-25T00:30:00Z'), 'new cron idle in the last IST week');
+  assert.ok(!run('2026-12-31T19:00:00Z'), 'old cron idle after the change');
+  assert.ok(run('2027-01-01T00:30:30Z'));
+  assert.ok(!run('2027-01-07T19:00:00Z'));
+  assert.ok(run('2027-01-08T00:30:30Z'));
 });
 
 test('TRC20 formats', () => {

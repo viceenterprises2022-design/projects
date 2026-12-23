@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import ThemeToggle from '../ThemeToggle';
 import StatCard from '../admin/StatCard';
-import { shortAddr } from '@/lib/format';
-import { SETTLEMENT_DAY } from '@/lib/withdraw/engine';
+import { fmtTime, shortAddr } from '@/lib/format';
+import { settlementLabel, utcWeekday } from '@/lib/withdraw/engine';
 
 // /withdraw: weekly profit-share desk (owner) and statement (client).
 // All money is USDT. Equity is read from the client's own Hyperliquid wallet
@@ -40,9 +40,7 @@ type Book = { customers: BookRow[]; treasury: string | null; nextCutoff: number;
 const usdt = (n: number | null | undefined, dp = 2) =>
   n === null || n === undefined ? '—' : `${n < 0 ? '−' : ''}${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: dp, maximumFractionDigits: dp })}`;
 const signed = (n: number | null) => (n === null ? '—' : `${n >= 0 ? '+' : '−'}${usdt(Math.abs(n))}`);
-const ist = (ms: number | null) => ms === null ? '—'
-  : new Date(ms).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', hour12: false, day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
-const day = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short' });
+const at = (ms: number | null) => ms === null ? '—' : fmtTime(ms).replace(' UTC', '');
 function countdown(target: number, now: number) {
   const t = Math.max(0, target - now);
   const d = Math.floor(t / 864e5), h = Math.floor((t % 864e5) / 36e5), m = Math.floor((t % 36e5) / 6e4);
@@ -144,11 +142,11 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 14 }}>
         <StatCard label="Capital (high-water mark)" value={usdt(p.capital)} sub="profit is measured above this" />
-        <StatCard label="Wallet equity" value={usdt(p.balance)} sub={p.lastSyncedAt ? `read ${ist(p.lastSyncedAt)} IST` : 'not read yet'} />
+        <StatCard label="Wallet equity" value={usdt(p.balance)} sub={p.lastSyncedAt ? `read ${at(p.lastSyncedAt)} UTC` : 'not read yet'} />
         <StatCard label="Profit this week" value={signed(p.profit)} tone={(p.profit ?? 0) > 0 ? 'pos' : (p.profit ?? 0) < 0 ? 'neg' : undefined} sub="unrealised, above capital" />
         <StatCard label={`AlphaEdge share (${c.profitSharePct}%)`} value={usdt(p.projectedFee)} tone="gold" sub="if the week closed now" />
-        <StatCard label="Amount due" value={usdt(p.amountDue)} tone={p.amountDue > 0 ? (d.overdue ? 'neg' : 'gold') : 'pos'} sub={d.overdue ? 'overdue' : open ? `due by ${ist(open.dueAt)} IST` : 'nothing owed'} />
-        <StatCard label="Next settlement" value={countdown(d.nextCutoff, now)} tone="violet" sub={`${SETTLEMENT_DAY.slice(0, 3)} ${ist(d.nextCutoff)} IST`} />
+        <StatCard label="Amount due" value={usdt(p.amountDue)} tone={p.amountDue > 0 ? (d.overdue ? 'neg' : 'gold') : 'pos'} sub={d.overdue ? 'overdue' : open ? `due by ${at(open.dueAt)} UTC` : 'nothing owed'} />
+        <StatCard label="Next settlement" value={countdown(d.nextCutoff, now)} tone="violet" sub={`${utcWeekday(d.nextCutoff).slice(0, 3)} ${at(d.nextCutoff)} UTC`} />
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14, marginBottom: 14 }}>
@@ -167,7 +165,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
                 <Row k={`AlphaEdge share · ${c.profitSharePct}%`} v={usdt(fee)} color="var(--gold)" />
                 <Row k={owner ? 'Client keeps' : 'You keep'} v={usdt(keep)} color="var(--violet)" />
                 <div className="f-mono f-faint" style={{ fontSize: 10, marginTop: 10 }}>
-                  Billed every {SETTLEMENT_DAY} 00:00 IST. A losing week costs nothing, and recovering a loss is never charged.
+                  Billed weekly. This week closes {settlementLabel(now)}. A losing week costs nothing, and recovering a loss is never charged.
                   Withdrawing mid-week settles profit first at the same rate.
                 </div>
               </>
@@ -177,7 +175,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
 
         <div className="f-panel" style={{ padding: 16 }}>
           <div className="f-panel-head" style={{ padding: 0, marginBottom: 12 }}><h2 className="f-panel-title"><span className="f-serif-grad">Pay AlphaEdge · USDT TRC20</span></h2></div>
-          {p.amountDue <= 0 ? <div className="f-empty" style={{ textAlign: 'left' }}>Nothing due. The next invoice is raised {SETTLEMENT_DAY} 00:00 IST if the week closes in profit.</div> : (
+          {p.amountDue <= 0 ? <div className="f-empty" style={{ textAlign: 'left' }}>Nothing due. The next invoice is raised {settlementLabel(now)} if the week closes in profit.</div> : (
             <>
               <Row k="Amount due" v={`${usdt(p.amountDue)} USDT`} color={d.overdue ? 'var(--oxide)' : 'var(--gold)'} />
               <Row k="Network" v="Tron (TRC20) · USDT" />
@@ -254,14 +252,14 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
       <div className="f-panel" style={{ overflowX: 'auto', marginBottom: 24 }}>
         {tab === 'weeks' && (
           <table className="f-table">
-            <thead><tr><th>Week (IST)</th><th>Status</th><th className="num">Share</th><th className="num">Capital</th><th className="num">Equity</th>
+            <thead><tr><th>Week (UTC)</th><th>Status</th><th className="num">Share</th><th className="num">Capital</th><th className="num">Equity</th>
               <th className="num">Profit</th><th className="num">Weekly fee</th><th className="num">Withdrawal fee</th><th className="num">Invoiced</th>
-              <th className="num">Paid</th><th className="num">Due</th><th>Due by</th></tr></thead>
+              <th className="num">Paid</th><th className="num">Due</th><th>Due by (UTC)</th></tr></thead>
             <tbody>
-              {d.settlements.length === 0 && <tr><td colSpan={12} className="f-faint">No settlements yet. The first is raised the {SETTLEMENT_DAY} after onboarding.</td></tr>}
+              {d.settlements.length === 0 && <tr><td colSpan={12} className="f-faint">No settlements yet. The first is raised at the first weekly cutoff after onboarding.</td></tr>}
               {d.settlements.map(s => (
                 <tr key={s.id} title={s.note ?? ''}>
-                  <td>{day(s.periodStart)} → {day(s.periodEnd)}</td>
+                  <td>{at(s.periodStart)} → {at(s.periodEnd)}</td>
                   <td><span className={`f-tag ${TAG[s.status] ?? 'dim'}`}>{s.status.replace(/_/g, ' ')}</span></td>
                   <td className="num">{s.pct}%</td><td className="num">{usdt(s.capital)}</td><td className="num">{usdt(s.balance)}</td>
                   <td className="num" style={{ color: s.profit > 0 ? 'var(--sage)' : s.profit < 0 ? 'var(--oxide)' : undefined }}>{signed(s.profit)}</td>
@@ -269,7 +267,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
                   <td className="num" style={{ color: 'var(--gold)' }}>{s.fee ? usdt(s.fee) : '—'}</td>
                   <td className="num" style={{ color: 'var(--sage)' }}>{s.paid ? usdt(s.paid) : '—'}</td>
                   <td className="num" style={{ color: s.due > 0 ? 'var(--oxide)' : undefined }}>{s.due ? usdt(s.due) : '—'}</td>
-                  <td>{s.fee ? ist(s.dueAt) : '—'}</td>
+                  <td>{s.fee ? at(s.dueAt) : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -277,18 +275,18 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
         )}
         {tab === 'ledger' && (
           <table className="f-table">
-            <thead><tr><th>Time (IST)</th><th>Event</th><th className="num">Amount</th><th className="num">Equity</th><th className="num">Profit</th>
+            <thead><tr><th>Time (UTC)</th><th>Event</th><th className="num">Amount</th><th className="num">Equity</th><th className="num">Profit</th>
               <th className="num">Fee</th><th className="num">Capital after</th><th className="num">Due after</th><th>Reference</th></tr></thead>
             <tbody>
               {d.ledger.length === 0 && <tr><td colSpan={9} className="f-faint">No transactions yet.</td></tr>}
               {d.ledger.map(l => (
                 <tr key={l.id} title={l.note ?? ''}>
-                  <td>{ist(l.at)}</td><td>{KIND[l.kind] ?? l.kind}{l.estimated ? ' *' : ''}</td>
+                  <td>{at(l.at)}</td><td>{KIND[l.kind] ?? l.kind}{l.estimated ? ' *' : ''}</td>
                   <td className="num">{l.amount ? usdt(l.amount) : '—'}</td><td className="num">{usdt(l.balance)}</td>
                   <td className="num">{l.profit === null ? '—' : signed(l.profit)}</td>
                   <td className="num" style={{ color: l.fee ? 'var(--gold)' : undefined }}>{l.fee ? usdt(l.fee) : '—'}</td>
                   <td className="num">{usdt(l.capitalAfter)}</td><td className="num">{usdt(l.dueAfter)}</td>
-                  <td className="f-faint">{l.ref.startsWith('week:') ? `${SETTLEMENT_DAY} run` : shortAddr(l.ref)}</td>
+                  <td className="f-faint">{l.ref.startsWith('week:') ? `${utcWeekday(l.at)} run` : shortAddr(l.ref)}</td>
                 </tr>
               ))}
             </tbody>
@@ -296,12 +294,12 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
         )}
         {tab === 'payments' && (
           <table className="f-table">
-            <thead><tr><th>Time (IST)</th><th>Status</th><th>Network</th><th className="num">Amount</th><th>From</th><th>Tx hash</th><th>Detail</th></tr></thead>
+            <thead><tr><th>Time (UTC)</th><th>Status</th><th>Network</th><th className="num">Amount</th><th>From</th><th>Tx hash</th><th>Detail</th></tr></thead>
             <tbody>
               {d.payments.length === 0 && <tr><td colSpan={7} className="f-faint">No payments yet.</td></tr>}
               {d.payments.map(x => (
                 <tr key={x.id}>
-                  <td>{ist(x.at)}</td><td><span className={`f-tag ${TAG[x.status] ?? 'dim'}`}>{x.status}</span></td><td>{x.network}</td>
+                  <td>{at(x.at)}</td><td><span className={`f-tag ${TAG[x.status] ?? 'dim'}`}>{x.status}</span></td><td>{x.network}</td>
                   <td className="num">{x.amount ? usdt(x.amount) : '—'}</td><td>{x.from ? shortAddr(x.from) : '—'}</td>
                   <td>{/^[0-9a-f]{64}$/.test(x.txHash)
                     ? <a href={`https://tronscan.org/#/transaction/${x.txHash}`} target="_blank" rel="noreferrer">{shortAddr(x.txHash)}</a>
@@ -314,8 +312,8 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
         )}
         {tab === 'rates' && (
           <table className="f-table">
-            <thead><tr><th>Effective from (IST)</th><th className="num">Profit share</th><th>Set by</th></tr></thead>
-            <tbody>{d.rates.map((r, i) => <tr key={i}><td>{ist(r.effectiveAt)}</td><td className="num">{r.pct}%</td><td>{r.setBy}</td></tr>)}</tbody>
+            <thead><tr><th>Effective from (UTC)</th><th className="num">Profit share</th><th>Set by</th></tr></thead>
+            <tbody>{d.rates.map((r, i) => <tr key={i}><td>{at(r.effectiveAt)}</td><td className="num">{r.pct}%</td><td>{r.setBy}</td></tr>)}</tbody>
           </table>
         )}
       </div>
@@ -354,7 +352,7 @@ function Desk({ book, open, reload }: { book: Book; open: (id: string) => void; 
     } catch (err: any) { setMsg({ tone: 'err', text: err.message }); } finally { setBusy(null); }
   };
   const runWeek = async () => {
-    if (!window.confirm(`Run the ${SETTLEMENT_DAY} settlement for every client now? Weeks already settled are not billed again.`)) return;
+    if (!window.confirm(`Run the settlement for the last completed week for every client now? Weeks already settled are not billed again.`)) return;
     setBusy('run'); setMsg(null);
     try {
       const j = await call('/api/cron/weekly-settlement');
@@ -388,7 +386,7 @@ function Desk({ book, open, reload }: { book: Book; open: (id: string) => void; 
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
         <button className="f-btn" style={{ padding: '7px 14px', fontSize: 10 }} onClick={() => setShow(v => !v)}>{show ? 'CANCEL' : '+ ONBOARD CLIENT'}</button>
-        <button className="f-btn" style={{ padding: '7px 14px', fontSize: 10 }} onClick={runWeek} disabled={!!busy}>{busy === 'run' ? 'RUNNING…' : `RUN ${SETTLEMENT_DAY.toUpperCase()} SETTLEMENT`}</button>
+        <button className="f-btn" style={{ padding: '7px 14px', fontSize: 10 }} onClick={runWeek} disabled={!!busy}>{busy === 'run' ? 'RUNNING…' : 'RUN WEEKLY SETTLEMENT'}</button>
         <span className="f-kicker" style={{ alignSelf: 'center' }}>Grace period {book.graceDays} days · trading pauses when a fee is overdue</span>
       </div>
 
@@ -492,7 +490,7 @@ export default function WithdrawClient() {
           </>
         ) : role === 'owner' && book ? (
           <>
-            <Header title="Withdraw desk" sub={`WEEKLY PROFIT SHARE · USDT TRC20 · SETTLES ${SETTLEMENT_DAY.toUpperCase()} 00:00 IST`}
+            <Header title="Withdraw desk" sub={`WEEKLY PROFIT SHARE · USDT TRC20 · NEXT CLOSE ${settlementLabel(Date.now()).toUpperCase()}`}
               right={<><Link href="/demo" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>← COCKPIT</Link></>} />
             {error && <Msg tone="err" text={error} />}
             <Desk book={book} open={openClient} reload={loadBook} />
