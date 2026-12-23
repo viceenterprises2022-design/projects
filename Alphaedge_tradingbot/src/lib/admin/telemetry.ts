@@ -5,7 +5,7 @@
 import { db } from '@/db';
 import { agentRuns, agents } from '@/db/schema';
 import { istDay } from '@/lib/analytics';
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 // USD per million tokens, from platform.claude.com/docs pricing (checked
 // 2026-12-23). A model not listed here is stored with a null cost and shown as
@@ -19,26 +19,32 @@ const PRICES: Record<string, Price> = {
 const HAIKU_SHORT: Price = { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 };
 const HAIKU_LONG: Price = { input: 0.5, output: 2.5, cacheRead: 0.05, cacheWrite: 0.625 };
 
-type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number };
+// cacheWrite is the 5-minute cache; the 1-hour cache costs twice the input rate.
+type Tokens = { input: number; output: number; cacheRead: number; cacheWrite: number; cacheWrite1h: number };
 
 /** Cost in micro-USD, or null when the model has no known price. */
 export function costMicro(model: string, t: Tokens): number | null {
   // USD per million tokens is exactly micro-USD per token.
   const p = model === 'claude-haiku-5-5'
-    ? (t.input + t.cacheRead + t.cacheWrite > 100_000 ? HAIKU_LONG : HAIKU_SHORT)
+    ? (t.input + t.cacheRead + t.cacheWrite + t.cacheWrite1h > 100_000 ? HAIKU_LONG : HAIKU_SHORT)
     : PRICES[model];
   if (!p) return null;
-  return Math.round(t.input * p.input + t.output * p.output + t.cacheRead * p.cacheRead + t.cacheWrite * p.cacheWrite);
+  return Math.round(t.input * p.input + t.output * p.output + t.cacheRead * p.cacheRead + t.cacheWrite * p.cacheWrite + t.cacheWrite1h * p.input * 2);
 }
 
 const MAX_TOKENS = 1_000_000_000;
-const str = (v: unknown, what: string, max: number, required = false): string | null => {
-  if (v === undefined || v === null || v === '') {
-    if (required) throw new Error(`${what} is required`);
-    return null;
-  }
+const str = (v: unknown, what: string, max: number): string | null => {
+  if (v === undefined || v === null) return null;
   if (typeof v !== 'string') throw new Error(`${what} must be a string`);
-  return v.trim().slice(0, max);
+  return v.trim().slice(0, max) || null;
+};
+// Identifiers are refused when too long, never cut: two long ids that share a
+// prefix would otherwise become one, and the second run would be lost.
+const ident = (v: unknown, what: string, max: number): string => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s) throw new Error(`${what} is required`);
+  if (s.length > max) throw new Error(`${what} must be at most ${max} characters`);
+  return s;
 };
 const count = (v: unknown, what: string, max = MAX_TOKENS): number => {
   if (v === undefined || v === null) return 0;
@@ -50,7 +56,7 @@ const optCount = (v: unknown, what: string): number | null => (v === undefined |
 export type AgentRunInput = {
   runId: string; agentId: string; model: string; status: 'ok' | 'error';
   startedAt?: number; durationMs?: number;
-  inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number;
+  inputTokens?: number; outputTokens?: number; cacheReadTokens?: number; cacheWriteTokens?: number; cacheWrite1hTokens?: number;
   costUsd?: number; error?: string;
   agent?: { name?: string; purpose?: string; expectedEveryMin?: number; dailyTokenBudget?: number };
 };
@@ -58,10 +64,10 @@ export type AgentRunInput = {
 export function parseRun(raw: unknown, now: number) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Body must be a JSON object');
   const r = raw as Record<string, unknown>;
-  const agentId = str(r.agentId, 'agentId', 64, true)!;
+  const agentId = ident(r.agentId, 'agentId', 64);
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(agentId)) throw new Error('agentId may use letters, digits, dot, dash and underscore only');
-  const model = str(r.model, 'model', 80, true)!;
-  const id = str(r.runId, 'runId', 128, true)!;
+  const model = ident(r.model, 'model', 80);
+  const id = ident(r.runId, 'runId', 128);
   if (r.status !== 'ok' && r.status !== 'error') throw new Error("status must be 'ok' or 'error'");
   const startedAt = r.startedAt === undefined ? now : r.startedAt;
   // A wrong clock or a seconds-for-milliseconds mix-up would file the run on
@@ -72,6 +78,7 @@ export function parseRun(raw: unknown, now: number) {
   const t: Tokens = {
     input: count(r.inputTokens, 'inputTokens'), output: count(r.outputTokens, 'outputTokens'),
     cacheRead: count(r.cacheReadTokens, 'cacheReadTokens'), cacheWrite: count(r.cacheWriteTokens, 'cacheWriteTokens'),
+    cacheWrite1h: count(r.cacheWrite1hTokens, 'cacheWrite1hTokens'),
   };
   let cost = costMicro(model, t);
   if (r.costUsd !== undefined && r.costUsd !== null) {
@@ -83,7 +90,7 @@ export function parseRun(raw: unknown, now: number) {
     run: {
       id: `${agentId}:${id}`, agentId, day: istDay(startedAt), model, status: r.status as 'ok' | 'error', startedAt,
       durationMs: count(r.durationMs, 'durationMs', 7 * 86_400_000),
-      inputTokens: t.input, outputTokens: t.output, cacheReadTokens: t.cacheRead, cacheWriteTokens: t.cacheWrite,
+      inputTokens: t.input, outputTokens: t.output, cacheReadTokens: t.cacheRead, cacheWriteTokens: t.cacheWrite + t.cacheWrite1h,
       costMicro: cost, error: r.status === 'error' ? (str(r.error, 'error', 500) ?? 'No reason given') : null, createdAt: now,
     },
     agent: {
@@ -100,11 +107,15 @@ export async function recordAgentRun(input: AgentRunInput | unknown, now = Date.
   const newer = sql`excluded.last_run_at >= coalesce(${agents.lastRunAt}, 0)`;
   const [inserted] = await db.batch([
     db.insert(agentRuns).values(run).onConflictDoNothing().returning({ id: agentRuns.id }),
-    db.insert(agents).values({
-      id: run.agentId, name: agent.name ?? run.agentId, purpose: agent.purpose,
-      expectedEveryMin: agent.expectedEveryMin, dailyTokenBudget: agent.dailyTokenBudget,
-      lastRunAt: run.startedAt, lastStatus: run.status, lastError: run.error, createdAt: now, updatedAt: now,
-    }).onConflictDoUpdate({
+    // Only a run stored by THIS call may touch the registry, so a repeated
+    // report changes nothing. Same transaction as the insert above.
+    db.insert(agents).select(db.select({
+      id: agentRuns.agentId, name: sql<string>`${agent.name ?? run.agentId}`.as('name'), purpose: sql<string | null>`${agent.purpose}`.as('purpose'),
+      expectedEveryMin: sql<number | null>`${agent.expectedEveryMin}`.as('expected_every_min'),
+      dailyTokenBudget: sql<number | null>`${agent.dailyTokenBudget}`.as('daily_token_budget'),
+      lastRunAt: agentRuns.startedAt, lastStatus: agentRuns.status, lastError: agentRuns.error,
+      createdAt: agentRuns.createdAt, updatedAt: sql<number>`${agentRuns.createdAt}`.as('updated_at'),
+    }).from(agentRuns).where(and(eq(agentRuns.id, run.id), eq(agentRuns.createdAt, now)))).onConflictDoUpdate({
       target: agents.id,
       set: {
         // Omitted settings keep their stored value; late reports never roll the

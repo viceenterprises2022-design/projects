@@ -23,7 +23,13 @@ export async function GET() {
     let body = snapshot && Date.now() - snapshot.at < SNAPSHOT_TTL_MS ? snapshot.body : null;
     if (!body) {
       const t0 = Date.now();
-      const tick = await engineTick();
+      let tick;
+      try {
+        tick = await engineTick();
+      } catch (e: any) {
+        await recordEngineTick(t0, [e.message || 'Engine tick failed'], 'Tick stopped early');
+        throw e;
+      }
       after(() => recordEngineTick(t0, tick.errors, `${tick.settled} trades settled`));
       let marks: Record<string, number> = {};
       try { marks = await getMarks(); } catch { /* reported in tick.errors */ }

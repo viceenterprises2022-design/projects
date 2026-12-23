@@ -9,13 +9,17 @@ let isInitialized = false;
 export async function initDb() {
   if (isInitialized) return;
 
+  let migrated = true;
   try {
     try {
       const migrationsFolder = path.join(process.cwd(), 'drizzle');
       await migrate(db, { migrationsFolder });
       console.log('Database migrated successfully.');
     } catch (err) {
-      console.log('Database migration failed:', err);
+      // Keep serving on the tables that exist (the engine and sign-in must not
+      // stop), but stay uninitialised so the next request tries again.
+      migrated = false;
+      console.error('Database migration failed, will retry:', err);
     }
 
     // Auto-seed default user if not exists
@@ -69,7 +73,7 @@ export async function initDb() {
       console.log('Withdraw demo seed skipped:', err);
     }
 
-    isInitialized = true;
+    isInitialized = migrated;
   } catch (error) {
     console.error('Database initialization/seeding failed:', error);
     throw error;

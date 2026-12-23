@@ -23,7 +23,8 @@ The demo account is a separate view and is never added to live figures. Paper tr
 |---|---|
 | `runId`, `agentId`, `model`, `status` | Required. `status` is `ok` or `error`. Reuse `runId` when retrying: repeats are ignored |
 | `inputTokens` | Uncached input only, matching `usage.input_tokens` in the Claude API |
-| `outputTokens`, `cacheReadTokens`, `cacheWriteTokens`, `durationMs`, `startedAt`, `error` | Optional |
+| `cacheWriteTokens`, `cacheWrite1hTokens` | Optional. 5-minute and 1-hour cache writes, priced separately |
+| `outputTokens`, `cacheReadTokens`, `durationMs`, `startedAt`, `error` | Optional |
 | `costUsd` | Optional. Without it, cost comes from the price list in `src/lib/admin/telemetry.ts`. Unlisted models show as not priced |
 | `agent.name`, `purpose`, `expectedEveryMin`, `dailyTokenBudget` | Optional. Omitted values keep their last setting |
 

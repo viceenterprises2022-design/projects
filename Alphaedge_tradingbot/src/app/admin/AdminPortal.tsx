@@ -21,6 +21,9 @@ const compact = (n: number) => {
 const money = (n: number) => `${minus(n)}$${Math.abs(n) >= 1e6 ? compact(Math.abs(n)) : num(n, 2)}`;
 const gain = (n: number) => (n > 0 ? '+' : '') + money(n);
 const cost = (n: number | null) => (n === null ? 'Not priced' : n > 0 && n < 0.01 ? '<$0.01' : `$${num(n, 2)}`);
+// Never let a run without a known price read as free: say so, or mark the sum as a minimum.
+const spend = (t: { cost: number; runs: number; unpriced: number }) =>
+  t.runs && t.unpriced === t.runs ? 'Not priced' : `${cost(t.cost)}${t.unpriced ? '+' : ''}`;
 const axisMoney = (n: number) => `${minus(n)}$${n % 1 ? num(n, 2) : compact(Math.abs(n))}`;
 const pct = (n: number | null, dp = 1) => (n === null ? '–' : `${minus(n)}${num(n, dp)}%`);
 const secs = (ms: number | null) => (ms === null ? '–' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
@@ -76,24 +79,24 @@ function MoneyKpis({ d }: { d: Snapshot }) {
       <Kpi label="Fees collected" value={money(t.feesPaid)} sub={`${money(t.feesPaidMtd)} this month`} />
       <Kpi label="Fees unpaid" value={money(t.due)} color={t.overdue > 0 ? 'var(--oxide)' : undefined} sub={t.overdue > 0 ? `${money(t.overdue)} is overdue` : 'None overdue'} />
       <Kpi label="Next settlement" value={money(t.projectedFees)} sub={`Estimated new fees on ${stamp(d.money.nextCutoff)} IST`} />
-      <Kpi label="AI cost this month" value={d.agents.mtd.runs ? cost(d.agents.mtd.cost) : 'No data'}
-        sub={d.agents.mtd.runs ? `${compact(d.agents.mtd.tokens)} tokens, ${plural(d.agents.mtd.runs, 'run')}` : 'No agent has reported a run'} />
+      <Kpi label="AI cost this month" value={d.agents.mtd.runs ? spend(d.agents.mtd) : 'No data'}
+        sub={d.agents.mtd.runs ? `${compact(d.agents.mtd.tokens)} tokens, ${plural(d.agents.mtd.runs, 'run')}${d.agents.mtd.unpriced ? `, ${num(d.agents.mtd.unpriced)} not priced` : ''}` : 'No agent has reported a run'} />
     </div>
   );
 }
 
-const NoClients = () => <Empty>No live clients yet. Figures appear once the first client is onboarded in <Link className="ap-link" href="/withdraw">Withdraw</Link>. Switch to the demo account to see the layout with sample data.</Empty>;
+const NoClients = ({ scope }: { scope: Scope }) => scope === 'demo' ? <Empty>There is no demo account. It is switched off when WITHDRAW_DEMO is set to off.</Empty> : <Empty>No live clients yet. Figures appear once the first client is onboarded in <Link className="ap-link" href="/withdraw">Withdraw</Link>. Switch to the demo account to see the layout with sample data.</Empty>;
 
 const AumChart = ({ d }: { d: Snapshot }) => (
   <Card title="Assets under management" note="Total client balance at each weekly settlement, and now.">
     {d.money.aumSeries.length ? <Chart kind="line" name="Assets under management" color="var(--gold)" fmt={money} axis={axisMoney}
-      points={d.money.aumSeries.map(p => ({ label: date(p.t), v: p.v }))} /> : <NoClients />}
+      points={d.money.aumSeries.map(p => ({ label: date(p.t), v: p.v }))} /> : <NoClients scope={d.money.scope} />}
   </Card>
 );
 const WeekChart = ({ d, f, title, note, color }: { d: Snapshot; f: 'payouts' | 'profit' | 'fees'; title: string; note: string; color?: string }) => (
   <Card title={title} note={note}>
     {d.money.weeks.length ? <Chart kind="column" name={title} fmt={money} axis={axisMoney} color={color}
-      points={d.money.weeks.map(w => ({ label: date(w.t), v: w[f] }))} /> : <NoClients />}
+      points={d.money.weeks.map(w => ({ label: date(w.t), v: w[f] }))} /> : <NoClients scope={d.money.scope} />}
   </Card>
 );
 const TokenChart = ({ d }: { d: Snapshot }) => (
@@ -144,7 +147,7 @@ function Clients({ d }: { d: Snapshot }) {
               </tr>
             ))}
           </Table>
-        ) : <NoClients />}
+        ) : <NoClients scope={d.money.scope} />}
       </Card>
       <p className="ap-empty"><Link className="ap-link" href="/withdraw">Open Withdraw</Link> to onboard clients, record payments or waive fees.</p>
     </>
@@ -200,7 +203,7 @@ function Agents({ d }: { d: Snapshot }) {
                 <td className="wrap">{x.name}{x.purpose && <small>{x.purpose}</small>}{x.state === 'failing' && x.lastError && <small style={{ color: 'var(--oxide)' }}>{x.lastError}</small>}</td>
                 <td><State s={x.state} /></td><td className="n">{ago(x.lastRunAt, d.generatedAt)}</td><td className="n">{num(x.runs)}</td>
                 <td className="n">{pct(x.successPct)}</td><td className="n">{secs(x.avgMs)}</td><td className="n">{compact(x.tokens)}</td>
-                <td className="n">{x.runs && x.unpriced === x.runs ? 'Not priced' : cost(x.cost)}</td><td className="n">{x.costPerRun === null ? '–' : `$${x.costPerRun.toFixed(4)}`}</td>
+                <td className="n">{spend(x)}</td><td className="n">{x.costPerRun === null ? '–' : `$${x.costPerRun.toFixed(4)}`}</td>
               </tr>
             ))}
           </Table>
@@ -234,22 +237,22 @@ function Tokens({ d }: { d: Snapshot }) {
   return (
     <>
       <div className="ap-kpis">
-        <Kpi label="Tokens today" value={compact(a.today.tokens)} sub={a.today.runs ? `${cost(a.today.cost)} across ${plural(a.today.runs, 'run')}` : 'No runs today'} />
-        <Kpi label="Cost this month" value={cost(a.mtd.cost)} sub={a.projectedMonthCost === null ? 'No runs this month' : `On track for ${cost(a.projectedMonthCost)}`} />
+        <Kpi label="Tokens today" value={compact(a.today.tokens)} sub={a.today.runs ? `${spend(a.today)} across ${plural(a.today.runs, 'run')}` : 'No runs today'} />
+        <Kpi label="Cost this month" value={spend(a.mtd)} sub={a.projectedMonthCost === null ? (a.mtd.runs ? 'No run has a known price' : 'No runs this month') : `On track for ${cost(a.projectedMonthCost)}${a.mtd.unpriced ? ' or more' : ''}`} />
         <Kpi label="Served from cache, 30 days" value={pct(l.cacheHitPct)} sub="Share of input tokens. Higher is cheaper" />
         <Kpi label="Cost per run, 30 days" value={l.costPerRun === null ? '–' : `$${l.costPerRun.toFixed(4)}`} sub={l.unpriced ? `${plural(l.unpriced, 'run')} left out: no known price` : undefined} />
       </div>
       <div className="ap-grid">
         <TokenChart d={d} />
-        <Card title="Cost per day" note="Last 30 days, at list prices unless the agent sent its own cost.">
-          {l.runs ? <Chart kind="column" name="Cost per day" color="var(--gold)" fmt={n => cost(n)} axis={axisMoney}
-            points={a.series.map(s => ({ label: dayLabel(s.day), v: s.cost }))} /> : <Empty>No agent has reported a cost in the last 30 days.</Empty>}
+        <Card title="Cost per day" note={`Last 30 days, at list prices unless the agent sent its own cost.${l.unpriced ? ` Leaves out ${plural(l.unpriced, 'run')} with no known price.` : ''}`}>
+          {l.runs > l.unpriced ? <Chart kind="column" name="Cost per day" color="var(--gold)" fmt={n => cost(n)} axis={axisMoney}
+            points={a.series.map(s => ({ label: dayLabel(s.day), v: s.cost }))} /> : <Empty>No run with a known cost in the last 30 days.</Empty>}
         </Card>
       </div>
       {a.models.length > 0 && <Card title="By model" note="Last 30 days.">
         <Table cols={[['Model'], ['Runs', true], ['Input', true], ['Cached input', true], ['Output', true], ['Total', true], ['Cost', true]]}>
           {a.models.map(m => <tr key={m.model}><td>{m.model}</td><td className="n">{num(m.runs)}</td><td className="n">{compact(m.input + m.cacheWrite)}</td><td className="n">{compact(m.cacheRead)}</td>
-            <td className="n">{compact(m.output)}</td><td className="n">{compact(m.tokens)}</td><td className="n">{m.unpriced === m.runs ? 'Not priced' : cost(m.cost)}</td></tr>)}
+            <td className="n">{compact(m.output)}</td><td className="n">{compact(m.tokens)}</td><td className="n">{spend(m)}</td></tr>)}
         </Table>
       </Card>}
       {a.agents.length > 0 && <Card title="Daily budgets">
@@ -257,7 +260,7 @@ function Tokens({ d }: { d: Snapshot }) {
           {a.agents.map(x => <tr key={x.id}><td>{x.name}</td>
             <td style={{ minWidth: 150, color: x.overBudget ? 'var(--oxide)' : undefined }}>{num(x.todayTokens)}{x.budget ? ` (${pct((x.todayTokens / x.budget) * 100, 0)})` : ''}
               {!!x.budget && <div className="ap-meter"><div style={{ width: `${Math.min(100, (x.todayTokens / x.budget) * 100)}%`, background: x.overBudget ? 'var(--oxide)' : undefined }} /></div>}</td>
-            <td className="n">{x.budget ? num(x.budget) : 'None set'}</td><td className="n">{compact(x.tokens)}</td><td className="n">{x.runs && x.unpriced === x.runs ? 'Not priced' : cost(x.cost)}</td></tr>)}
+            <td className="n">{x.budget ? num(x.budget) : 'None set'}</td><td className="n">{compact(x.tokens)}</td><td className="n">{spend(x)}</td></tr>)}
         </Table>
       </Card>}
       <Connect d={d} />

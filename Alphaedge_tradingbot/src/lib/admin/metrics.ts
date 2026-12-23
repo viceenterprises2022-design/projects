@@ -11,10 +11,11 @@ import {
   agentDaily, agentRuns, agents, assetState, customers, customerState, earlyAccessLeads, feePayments, jobHealth, levelLocks,
   regimeState, simulatorTrades, tradeDaily, tradeDailyState, users, weeklySettlements, withdrawAccounts, withdrawAudit, withdrawLedger,
 } from '@/db/schema';
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
 import { istDay } from '@/lib/analytics';
 import { ENGINE_ASSETS, ENGINE_PARAMS, getDemoAccount, lastQuotaReset, LEVEL_IDS, LEVELS } from '@/lib/engine';
 import { floatToMicro, fromMicro, nextCutoffIST, pctToBps, profitOf, projectedFee } from '@/lib/withdraw/engine';
+import { OPEN } from '@/lib/withdraw/service';
 import { treasuryAddress } from '@/lib/withdraw/tron';
 import { JOBS, type JobId } from './jobs';
 
@@ -46,6 +47,7 @@ export async function moneyMetrics(scope: Scope, now: number) {
   const ids = rows.map(r => r.id);
 
   const monthStart = istMonthStart(now);
+  const chartFrom = now - 400 * DAY;
   const [ledger, settlements, weekly] = ids.length ? await Promise.all([
     db.select({
       customerId: withdrawLedger.customerId, kind: withdrawLedger.kind,
@@ -59,7 +61,9 @@ export async function moneyMetrics(scope: Scope, now: number) {
       customerId: weeklySettlements.customerId, periodEnd: weeklySettlements.periodEnd, status: weeklySettlements.status,
       balance: weeklySettlements.balanceMicro, fee: weeklySettlements.feeMicro, paid: weeklySettlements.paidMicro,
       waived: weeklySettlements.waivedMicro, dueAt: weeklySettlements.dueAt,
-    }).from(weeklySettlements).where(and(inArray(weeklySettlements.customerId, ids), gte(weeklySettlements.periodEnd, now - 400 * DAY)))
+    }).from(weeklySettlements).where(and(inArray(weeklySettlements.customerId, ids), 
+      // Unpaid invoices count however old they are; the window only bounds the chart.
+      or(gte(weeklySettlements.periodEnd, chartFrom), inArray(weeklySettlements.status, [...OPEN]))))
       .orderBy(weeklySettlements.periodEnd),
     // Weeks run Friday to Friday IST, the same boundary the invoices use. A
     // weekly settlement is stamped exactly at its cutoff, so step back 1 ms to
@@ -88,7 +92,8 @@ export async function moneyMetrics(scope: Scope, now: number) {
     const state = { capital: c.capital ?? 0, outstanding: c.outstanding ?? 0 };
     // Lifetime trading P&L = profit already settled + profit (or loss) since.
     // Equivalent to balance + withdrawals + fees paid from the wallet - deposits.
-    const open = balance === null || c.status === 'closed' ? 0 : profitOf(balance, state);
+    // A closed client keeps the result at the last balance we read.
+    const open = balance === null ? 0 : profitOf(balance, state);
     const settled = sum(['weekly', 'withdrawal'], 'profit');
     return {
       id: c.id, name: c.name, status: c.status, pauseReason: c.pauseReason, pct: c.pct, since: c.createdAt,
@@ -110,8 +115,14 @@ export async function moneyMetrics(scope: Scope, now: number) {
   // week, carry their previous one: a data gap must not look like an outflow.
   const lastBal = new Map<string, number>();
   const aum = new Map<number, number>();
+  // A closed client counts up to their last settlement and not beyond it.
+  const lastWeek = new Map<string, number>();
+  for (const s of settlements) lastWeek.set(s.customerId, s.periodEnd);
+  const closed = clients.filter(c => c.status === 'closed').map(c => c.id);
   for (const s of settlements) {
+    if (s.periodEnd < chartFrom) continue;
     if (s.balance !== null) lastBal.set(s.customerId, s.balance);
+    for (const id of closed) if (s.periodEnd > (lastWeek.get(id) ?? 0)) lastBal.delete(id);
     aum.set(s.periodEnd, [...lastBal.values()].reduce((a, b) => a + b, 0));
   }
   const aumNow = tot(current, 'balance');
@@ -190,7 +201,7 @@ export async function agentMetrics(now: number) {
   const series = Array.from({ length: 30 }, (_, i) => {
     const day = istDay(now - (29 - i) * DAY);
     const t = total(last30.filter(r => r.day === day));
-    return { day, tokens: t.tokens, cost: t.cost, runs: t.runs, errors: t.errors };
+    return { day, tokens: t.tokens, cost: t.cost, runs: t.runs, errors: t.errors, unpriced: t.unpriced };
   });
   const mtd = total(daily.filter(r => r.day.startsWith(month)));
   const dom = Number(today.slice(8));
@@ -198,7 +209,7 @@ export async function agentMetrics(now: number) {
   return {
     ingestReady: (process.env.AGENT_INGEST_KEY ?? '').length >= 24,
     today: total(daily.filter(r => r.day === today)), last30: total(last30), mtd,
-    projectedMonthCost: mtd.runs ? (mtd.cost / dom) * daysInMonth : null,
+    projectedMonthCost: mtd.runs > mtd.unpriced ? (mtd.cost / dom) * daysInMonth : null,
     series,
     agents: registry.map(a => {
       const t = total(last30.filter(r => r.agentId === a.id));

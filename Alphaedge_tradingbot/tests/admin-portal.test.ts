@@ -169,3 +169,77 @@ test('snapshot always raises live alerts, even while the demo account is shown',
   assert.deepEqual(demo.alerts.map(a => a.text), live.alerts.map(a => a.text));
   assert.ok(live.alerts.some(a => a.text.includes('CRON_SECRET')));
 });
+
+// Regressions found in review of PR #7.
+test('closing a client keeps lifetime profit, and drops them from later AUM points', async () => {
+  const { eq } = await import('drizzle-orm');
+  const { db } = dbm;
+  const before = await m.moneyMetrics('live', Date.now());
+  const loser = before.book.find(c => c.name === 'Loser')!, winner = before.book.find(c => c.name === 'Winner')!;
+  const end = Date.now() - 20 * DAY;
+  const week = (customerId: string, periodEnd: number, balance: number) => ({
+    id: `${customerId}-${periodEnd}`, customerId, periodStart: periodEnd - 7 * DAY, periodEnd, status: 'NO_PROFIT', pctBps: 0,
+    balanceMicro: balance * 1e6, capitalBeforeMicro: 0, outstandingBeforeMicro: 0, dueAt: periodEnd, createdAt: 0, updatedAt: 0 });
+  await db.insert(s.weeklySettlements).values([week(loser.id, end, 5000), week(winner.id, end, 1000), week(winner.id, end + 7 * DAY, 1100)]);
+  assert.deepEqual((await m.moneyMetrics('live', Date.now())).aumSeries.slice(0, 2).map(p => p.v), [6000, 6100], 'an open client is carried over a missed week');
+  await cust.updateCustomer(loser.id, { status: 'closed' }, 'o');
+  const after = await m.moneyMetrics('live', Date.now());
+  near(after.totals.profit, before.totals.profit, 'profit after closing');
+  assert.deepEqual(after.aumSeries.slice(0, 2).map(p => p.v), [6000, 1100]);
+  assert.equal(after.totals.aum, winner.balance);
+  // An invoice older than the chart window is still overdue.
+  await db.update(s.customers).set({ status: 'active' }).where(eq(s.customers.id, loser.id));
+  await db.insert(s.weeklySettlements).values({ ...week(loser.id, Date.now() - 500 * DAY, 1), status: 'INVOICED', feeMicro: 7e6, cutoffFeeMicro: 7e6 });
+  assert.equal((await m.moneyMetrics('live', Date.now())).totals.overdue, 7);
+});
+
+test('a repeated run cannot change the agent state or settings', async () => {
+  const now = Date.now();
+  const run = { runId: 'dup', agentId: 'dupe', model: 'm', status: 'ok', startedAt: now, agent: { name: 'First' } };
+  await tel.recordAgentRun(run, now);
+  assert.equal((await tel.recordAgentRun({ ...run, status: 'error', error: 'x', startedAt: now + 1000, agent: { name: 'Second' } }, now + 2000)).duplicate, true);
+  const a = (await m.agentMetrics(now)).agents.find(x => x.id === 'dupe')!;
+  assert.deepEqual([a.name, a.state, a.lastRunAt], ['First', 'healthy', now]);
+});
+
+test('blank or over-long identifiers are refused, never truncated', () => {
+  const ok = { runId: 'x', agentId: 'a', model: 'm', status: 'ok' };
+  for (const bad of [{ ...ok, runId: '   ' }, { ...ok, model: ' ' }, { ...ok, runId: 'r'.repeat(129) }, { ...ok, agentId: 'a'.repeat(65) }, { ...ok, model: 'm'.repeat(81) }]) {
+    assert.throws(() => tel.parseRun(bad, Date.now()), JSON.stringify(bad).slice(0, 60));
+  }
+});
+
+test('one-hour cache writes cost twice the input rate', () => {
+  const p = (x: object) => tel.parseRun({ runId: 'x', agentId: 'a', model: 'claude-sonnet-5-5', status: 'ok', ...x }, Date.now()).run;
+  assert.equal(p({ cacheWriteTokens: 1_000_000 }).costMicro, 2_500_000);
+  const h = p({ cacheWriteTokens: 1_000_000, cacheWrite1hTokens: 1_000_000 });
+  assert.deepEqual([h.costMicro, h.cacheWriteTokens], [6_500_000, 2_000_000]);
+});
+
+test('an engine tick that throws is recorded as a failure', async () => {
+  const { db } = dbm;
+  const { sql } = await import('drizzle-orm');
+  await db.run(sql`alter table engine_rounds rename to engine_rounds_x`);
+  const { GET } = await import('../src/app/api/engine/state/route');
+  assert.equal((await GET()).status, 500);
+  await db.run(sql`alter table engine_rounds_x rename to engine_rounds`);
+  assert.equal((await m.opsMetrics(Date.now())).jobs.find(j => j.id === 'engine-tick')!.state, 'failing');
+});
+
+test('a failed migration is retried on the next call instead of being skipped for good', async () => {
+  const { db } = dbm;
+  const { sql } = await import('drizzle-orm');
+  // A second, not yet initialised copy of the module, as on a new server.
+  const { createRequire } = await import('node:module');
+  const req = createRequire(join(process.cwd(), 'tests', 'x.js'));
+  delete req.cache[req.resolve('../src/db/init.ts')];
+  const { initDb } = req('../src/db/init.ts') as typeof import('../src/db/init');
+  await db.run(sql`drop table agents`);
+  await db.run(sql`delete from __drizzle_migrations where created_at = (select max(created_at) from __drizzle_migrations)`);
+  const cwd = process.cwd();
+  process.chdir(tmpdir()); // migrations folder not found
+  try { await initDb(); } finally { process.chdir(cwd); } // still serves: the engine must not stop
+  await assert.rejects(async () => { await db.run(sql`select 1 from agents`); });
+  await initDb();
+  await db.run(sql`select 1 from agents`);
+});
