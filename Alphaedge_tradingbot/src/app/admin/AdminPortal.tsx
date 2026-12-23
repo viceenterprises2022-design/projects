@@ -246,7 +246,7 @@ function Tokens({ d }: { d: Snapshot }) {
         <TokenChart d={d} />
         <Card title="Cost per day" note={`Last 30 days, at list prices unless the agent sent its own cost.${l.unpriced ? ` Leaves out ${plural(l.unpriced, 'run')} with no known price.` : ''}`}>
           {l.runs > l.unpriced ? <Chart kind="column" name="Cost per day" color="var(--gold)" fmt={n => cost(n)} axis={axisMoney}
-            points={a.series.map(s => ({ label: dayLabel(s.day), v: s.cost }))} /> : <Empty>No run with a known cost in the last 30 days.</Empty>}
+            points={a.series.map(s => ({ label: dayLabel(s.day), v: s.cost, text: spend(s) }))} /> : <Empty>No run with a known cost in the last 30 days.</Empty>}
         </Card>
       </div>
       {a.models.length > 0 && <Card title="By model" note="Last 30 days.">

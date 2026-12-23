@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from 'react';
 // (fees, tokens, daily P&L). One axis, zero baseline, hover or arrow keys for
 // exact values, and a visually hidden table for screen readers.
 
-export type Point = { label: string; v: number };
+/** `text` replaces the formatted value where the number alone would mislead. */
+export type Point = { label: string; v: number; text?: string };
 
 function ticks(lo: number, hi: number): number[] {
   const span = hi - lo || 1;
@@ -83,12 +84,12 @@ export default function Chart({ points, kind, name, fmt, axis, color = 'var(--az
       </svg>
       {at !== null && points[at] && (
         <div className="ap-tip" style={x(at) > w / 2 ? { right: w - x(at) + 12 } : { left: x(at) + 12 }}>
-          <b>{fmt(points[at].v)}</b>{points[at].label}
+          <b>{points[at].text ?? fmt(points[at].v)}</b>{points[at].label}
         </div>
       )}
       <table style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', display: 'block' }}>
         <caption>{name}</caption>
-        <tbody>{points.map((p, i) => <tr key={i}><th scope="row">{p.label}</th><td>{fmt(p.v)}</td></tr>)}</tbody>
+        <tbody>{points.map((p, i) => <tr key={i}><th scope="row">{p.label}</th><td>{p.text ?? fmt(p.v)}</td></tr>)}</tbody>
       </table>
     </div>
   );

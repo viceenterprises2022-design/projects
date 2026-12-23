@@ -198,6 +198,8 @@ test('a repeated run cannot change the agent state or settings', async () => {
   const run = { runId: 'dup', agentId: 'dupe', model: 'm', status: 'ok', startedAt: now, agent: { name: 'First' } };
   await tel.recordAgentRun(run, now);
   assert.equal((await tel.recordAgentRun({ ...run, status: 'error', error: 'x', startedAt: now + 1000, agent: { name: 'Second' } }, now + 2000)).duplicate, true);
+  // The same millisecond as the original must not slip through either.
+  assert.equal((await tel.recordAgentRun({ ...run, agent: { name: 'Third' } }, now)).duplicate, true);
   const a = (await m.agentMetrics(now)).agents.find(x => x.id === 'dupe')!;
   assert.deepEqual([a.name, a.state, a.lastRunAt], ['First', 'healthy', now]);
 });

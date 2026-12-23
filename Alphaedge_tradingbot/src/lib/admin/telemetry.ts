@@ -5,7 +5,7 @@
 import { db } from '@/db';
 import { agentRuns, agents } from '@/db/schema';
 import { istDay } from '@/lib/analytics';
-import { and, eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 
 // USD per million tokens, from platform.claude.com/docs pricing (checked
 // 2026-12-23). A model not listed here is stored with a null cost and shown as
@@ -105,17 +105,16 @@ export function parseRun(raw: unknown, now: number) {
 export async function recordAgentRun(input: AgentRunInput | unknown, now = Date.now()) {
   const { run, agent } = parseRun(input, now);
   const newer = sql`excluded.last_run_at >= coalesce(${agents.lastRunAt}, 0)`;
-  const [inserted] = await db.batch([
-    db.insert(agentRuns).values(run).onConflictDoNothing().returning({ id: agentRuns.id }),
-    // Only a run stored by THIS call may touch the registry, so a repeated
-    // report changes nothing. Same transaction as the insert above.
-    db.insert(agents).select(db.select({
-      id: agentRuns.agentId, name: sql<string>`${agent.name ?? run.agentId}`.as('name'), purpose: sql<string | null>`${agent.purpose}`.as('purpose'),
-      expectedEveryMin: sql<number | null>`${agent.expectedEveryMin}`.as('expected_every_min'),
-      dailyTokenBudget: sql<number | null>`${agent.dailyTokenBudget}`.as('daily_token_budget'),
-      lastRunAt: agentRuns.startedAt, lastStatus: agentRuns.status, lastError: agentRuns.error,
-      createdAt: agentRuns.createdAt, updatedAt: sql<number>`${agentRuns.createdAt}`.as('updated_at'),
-    }).from(agentRuns).where(and(eq(agentRuns.id, run.id), eq(agentRuns.createdAt, now)))).onConflictDoUpdate({
+  // One transaction: the run and the registry are stored together or not at
+  // all, and a repeated report stops before it can touch the registry.
+  const duplicate = await db.transaction(async tx => {
+    const inserted = await tx.insert(agentRuns).values(run).onConflictDoNothing().returning({ id: agentRuns.id });
+    if (!inserted.length) return true;
+    await tx.insert(agents).values({
+      id: run.agentId, name: agent.name ?? run.agentId, purpose: agent.purpose,
+      expectedEveryMin: agent.expectedEveryMin, dailyTokenBudget: agent.dailyTokenBudget,
+      lastRunAt: run.startedAt, lastStatus: run.status, lastError: run.error, createdAt: now, updatedAt: now,
+    }).onConflictDoUpdate({
       target: agents.id,
       set: {
         // Omitted settings keep their stored value; late reports never roll the
@@ -129,7 +128,8 @@ export async function recordAgentRun(input: AgentRunInput | unknown, now = Date.
         lastRunAt: sql`max(coalesce(${agents.lastRunAt}, 0), excluded.last_run_at)`,
         updatedAt: now,
       },
-    }),
-  ]);
-  return { id: run.id, duplicate: inserted.length === 0, costUsd: run.costMicro === null ? null : run.costMicro / 1_000_000 };
+    });
+    return false;
+  });
+  return { id: run.id, duplicate, costUsd: run.costMicro === null ? null : run.costMicro / 1_000_000 };
 }
