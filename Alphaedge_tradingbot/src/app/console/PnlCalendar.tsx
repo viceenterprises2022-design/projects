@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 // Daily realised P&L calendar for /console.
 //
-// One square per IST day, weeks as columns (Mon at top), coloured by the size
+// One square per UTC day, weeks as columns (Mon at top), coloured by the size
 // of that day's profit or loss. Shades are quartiles computed separately for
 // profit days and loss days inside the visible range, so a quiet week next to
 // one huge day still shows contrast. Every filter is applied in the browser
@@ -15,8 +15,7 @@ export type DailyRow = [string, number, string, string, number, number, number, 
 type Levels = Record<string, { label: string; base: number | null }>;
 
 const DAY = 86_400_000;
-const IST = 330 * 60_000;
-const todayIST = () => new Date(Date.now() + IST).toISOString().slice(0, 10);
+const todayUTC = () => new Date().toISOString().slice(0, 10);
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * DAY).toISOString().slice(0, 10);
 const dow = (d: string) => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7; // Mon = 0
 const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -47,7 +46,7 @@ function quartiles(values: number[]): number[] {
 const shade = (v: number, q: number[]) => (v <= q[0] ? 0 : v <= q[1] ? 1 : v <= q[2] ? 2 : 3);
 
 export default function PnlCalendar({ daily, levels }: { daily: DailyRow[]; levels: Levels }) {
-  const today = todayIST();
+  const today = todayUTC();
   const firstDay = daily[0]?.[0] ?? addDays(today, -364);
   const [segment, setSegment] = useState('0');
   const [side, setSide] = useState('ALL');
@@ -162,7 +161,7 @@ export default function PnlCalendar({ daily, levels }: { daily: DailyRow[]; leve
   return (
     <div className="f-panel" style={{ marginBottom: 16 }}>
       <div className="f-panel-head">
-        <h2 className="f-panel-title"><span className="f-serif-grad">P&amp;L</span><span className="f-faint" style={{ fontSize: 11, marginLeft: 10 }}>daily realised, IST days</span></h2>
+        <h2 className="f-panel-title"><span className="f-serif-grad">P&amp;L</span><span className="f-faint" style={{ fontSize: 11, marginLeft: 10 }}>daily realised, UTC days</span></h2>
       </div>
 
       <div style={{ padding: '0 16px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12, alignItems: 'end' }}>

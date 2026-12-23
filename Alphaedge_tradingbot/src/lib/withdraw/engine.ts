@@ -8,7 +8,7 @@
 //   2. The fee rate is basis points per client (1000 = 10%). Set at
 //      onboarding, changed forward-only via customer_rate_changes, so clients
 //      on 10%, 20% or 50% share one engine.
-//   3. Crystallisation runs every Friday 00:00 IST, not only when the client
+//   3. Crystallisation runs at every weekly cutoff, not only when the client
 //      withdraws. That is the "withdraw every week" rule expressed in a
 //      non-custodial system: AlphaEdge holds trade-only keys and can never
 //      debit the wallet, so the week's fee is invoiced and paid in USDT TRC20.
@@ -100,7 +100,7 @@ export function deposit(s: WState, amount: number): WState {
 
 /**
  * Crystallise at a balance. `amount` is what leaves the wallet at the same
- * moment: 0 for the Friday run, the withdrawn amount for a client withdrawal.
+ * moment: 0 for the weekly run, the withdrawn amount for a client withdrawal.
  * Withdrawals therefore settle all profit first, exactly like the weekly run.
  */
 export function crystallise(s: WState, balanceBefore: number, amount: number, bps: number): Crystallisation {
@@ -152,30 +152,56 @@ export function payOnVenue(s: WState, amount: number): Application {
 }
 
 // ---------------------------------------------------------------------------
-// Calendar: a settlement week runs Friday 00:00 IST -> next Friday 00:00 IST
-// (changed from Monday on 2026-12-22). IST has no DST, so +05:30 is exact.
-// The cron in vercel.json must fire just after this cutoff:
-//   Thursday 19:00 UTC = Friday 00:30 IST.
+// Calendar: a settlement week runs Friday 00:00 UTC -> next Friday 00:00 UTC.
+//
+// Until 2026-12-24 the cutoff was Friday 00:00 IST (Thursday 18:30 UTC). The
+// change is dated here instead of depending on deploy time: the 24 Dec run is
+// exactly as announced, and the next week is a one-off 7 days 5.5 hours ending
+// Friday 1 Jan 2027 00:00 UTC. Weeks stay contiguous, so no profit is skipped
+// or billed twice. Past settlements keep their original boundaries.
+//
+// vercel.json fires at Thursday 19:00 UTC (old cycle) and Friday 00:30 UTC
+// (new cycle); cutoffJustPassed() makes the one that does not apply a no-op.
+// The Thursday entry can be deleted any time after 2026-12-24.
 // ---------------------------------------------------------------------------
 
-const IST = 330 * 60_000;
 const DAY = 86_400_000;
+const WEEK = 7 * DAY;
+export const LAST_IST_CUTOFF = Date.UTC(2026, 11, 24, 18, 30);
+export const FIRST_UTC_CUTOFF = Date.UTC(2027, 0, 1);
 
-/** JS weekday of the cutoff (0 = Sunday). */
-export const SETTLEMENT_WEEKDAY = 5;
-export const SETTLEMENT_DAY = 'Friday';
-
-export function lastCompletedWeekIST(nowMs: number): { start: number; end: number } {
-  const ist = new Date(nowMs + IST);
-  const sinceCutoffDay = (ist.getUTCDay() - SETTLEMENT_WEEKDAY + 7) % 7;
-  const end = Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() - sinceCutoffDay) - IST;
-  return { start: end - 7 * DAY, end };
+export function lastCompletedWeek(nowMs: number): { start: number; end: number } {
+  if (nowMs >= FIRST_UTC_CUTOFF) {
+    const end = nowMs - ((nowMs - FIRST_UTC_CUTOFF) % WEEK);
+    return { start: end === FIRST_UTC_CUTOFF ? LAST_IST_CUTOFF : end - WEEK, end };
+  }
+  const back = Math.max(0, Math.ceil((LAST_IST_CUTOFF - nowMs) / WEEK));
+  const end = LAST_IST_CUTOFF - back * WEEK;
+  return { start: end - WEEK, end };
 }
 
-/** True when `ms` is exactly a settlement cutoff (Friday 00:00 IST). */
-export const isCutoff = (ms: number): boolean => lastCompletedWeekIST(ms).end === ms;
+/** True when `ms` is exactly a settlement cutoff. */
+export const isCutoff = (ms: number): boolean => lastCompletedWeek(ms).end === ms;
 
-export const nextCutoffIST = (nowMs: number): number => lastCompletedWeekIST(nowMs).end + 7 * DAY;
+export const nextCutoff = (nowMs: number): number => {
+  const { end } = lastCompletedWeek(nowMs);
+  return end === LAST_IST_CUTOFF ? FIRST_UTC_CUTOFF : end + WEEK;
+};
+
+/**
+ * Whether a scheduled run at `nowMs` belongs to a cutoff. A cron firing days
+ * later would read today's equity against last week's cutoff, and could bill
+ * a client who was onboarded in between.
+ */
+export const cutoffJustPassed = (nowMs: number): boolean => nowMs - lastCompletedWeek(nowMs).end < 2 * 3_600_000;
+
+const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const utcWeekday = (ms: number): string => WEEKDAY[new Date(ms).getUTCDay()];
+/** The upcoming cutoff in words: "Friday 00:00 UTC". */
+export const settlementLabel = (nowMs: number): string => {
+  const c = nextCutoff(nowMs);
+  return `${utcWeekday(c)} ${new Date(c).toISOString().slice(11, 16)} UTC`;
+};
 
 // ---------------------------------------------------------------------------
 // TRC20 address check (base58, 34 chars, starts with T). Format only; the

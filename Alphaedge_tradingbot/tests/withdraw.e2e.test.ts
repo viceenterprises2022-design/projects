@@ -134,7 +134,7 @@ test('mid-week withdrawal settles profit first and is invoiced exactly once', as
   const w = d.ledger.find(l => l.kind === 'withdrawal')!;
   assert.equal(w.fee, 20);
 
-  const nextWeek = Date.now() + 7 * 86_400_000;
+  const nextWeek = Date.now() + 8 * 86_400_000; // the week after 24 Dec 2026 is 7d 5.5h long
   const realNow = Date.now;
   Date.now = () => nextWeek; // the weekly run's wallet read happens after that cutoff
   let r;

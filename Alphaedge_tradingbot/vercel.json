@@ -13,6 +13,10 @@
       "schedule": "0 19 * * 4"
     },
     {
+      "path": "/api/cron/weekly-settlement",
+      "schedule": "30 0 * * 5"
+    },
+    {
       "path": "/api/cron/withdraw-enforcement",
       "schedule": "15 * * * *"
     }
