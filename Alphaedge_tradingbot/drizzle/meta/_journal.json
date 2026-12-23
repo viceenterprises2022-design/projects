@@ -192,10 +192,17 @@
       "breakpoints": true
     },
     {
-      "idx": 27,
+      "idx": 28,
       "version": "6",
-      "when": 1798002000000,
-      "tag": "0027_admin_portal",
+      "when": 1798026800000,
+      "tag": "0028_goldpro_2500_reset",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1798027400000,
+      "tag": "0029_admin_portal",
       "breakpoints": true
     }
   ]

@@ -44,7 +44,7 @@ export const ENGINE_ASSETS = Object.keys(ASSET_MAP);
 // uncapped flagship lane shown first on the desk: no quota, no profit lock,
 // no daily loss stop — it runs 24x7.
 export const LEVELS: Record<number, { base: number | null; dailyTrades: number | null; label: string }> = {
-  4: { base: 10_000, dailyTrades: null, label: 'Gold' }, // uncapped: exempt from quota, profit lock and loss stop
+  4: { base: 2_500, dailyTrades: null, label: 'Gold' }, // uncapped: exempt from quota, profit lock and loss stop
   1: { base: 5_000, dailyTrades: 50, label: 'Level 1' },
   2: { base: 10_000, dailyTrades: 100, label: 'Level 2' },
   3: { base: 25_000, dailyTrades: 250, label: 'Level 3' }, // displayed as $25K+

@@ -458,7 +458,7 @@ export const withdrawAudit = sqliteTable('withdraw_audit', {
 });
 
 // ---------------------------------------------------------------------------
-// Admin portal (migration 0027). See docs/ADMIN_PORTAL.md.
+// Admin portal (migration 0029). See docs/ADMIN_PORTAL.md.
 // ---------------------------------------------------------------------------
 
 // Registry of AI agents, created by the first run an agent reports.

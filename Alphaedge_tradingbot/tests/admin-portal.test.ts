@@ -245,3 +245,24 @@ test('a failed migration is retried on the next call instead of being skipped fo
   await initDb();
   await db.run(sql`select 1 from agents`);
 });
+
+test('a database already on 0028 still gets the portal tables', async () => {
+  // Drizzle skips any migration dated at or before the last one applied, with
+  // no error, so a migration merged late must carry a later date.
+  const { cpSync, readFileSync, writeFileSync } = await import('node:fs');
+  const { createClient } = await import('@libsql/client');
+  const { drizzle } = await import('drizzle-orm/libsql');
+  const { migrate } = await import('drizzle-orm/libsql/migrator');
+  const dir = mkdtempSync(join(tmpdir(), 'ae-upgrade-'));
+  cpSync('drizzle', join(dir, 'm'), { recursive: true });
+  const jp = join(dir, 'm/meta/_journal.json');
+  const j = JSON.parse(readFileSync(jp, 'utf8')) as { entries: { idx: number; when: number }[] };
+  j.entries.reduce((prev, e) => { assert.ok(e.when > prev, `migration ${e.idx} is dated before the one it follows`); return e.when; }, 0);
+  writeFileSync(jp, JSON.stringify({ ...j, entries: j.entries.filter(e => e.idx <= 28) }));
+  const client = createClient({ url: `file:${join(dir, 'x.db')}` });
+  const old = drizzle(client);
+  await migrate(old, { migrationsFolder: join(dir, 'm') });
+  await assert.rejects(() => client.execute('select 1 from agents'));
+  await migrate(old, { migrationsFolder: 'drizzle' });
+  for (const t of ['agents', 'agent_runs', 'agent_daily', 'job_health', 'trade_daily', 'trade_daily_state']) await client.execute(`select 1 from ${t}`);
+});
