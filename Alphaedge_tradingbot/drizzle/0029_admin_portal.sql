@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS `job_health` (
   `failures` integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
--- Closed IST days of simulator_trades. Turso bills rows read, so the portal
+-- Closed UTC days of simulator_trades. Turso bills rows read, so the portal
 -- reads this plus today's trades instead of re-scanning the whole history.
 -- `epoch` is demo_account.started_at: a desk reset starts a new epoch.
 CREATE TABLE IF NOT EXISTS `trade_daily` (

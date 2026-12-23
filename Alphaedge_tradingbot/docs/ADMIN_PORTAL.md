@@ -33,4 +33,4 @@ An agent is late after twice `expectedEveryMin` plus 5 minutes. Server code in t
 ## Read cost
 
 Turso bills rows read. The portal reads daily rollups plus today's trades, shares one result for 30 seconds,
-and stops refreshing when its browser tab is hidden. `trade_daily` closes each IST day once; `agent_daily` is kept by a trigger.
+and stops refreshing when its browser tab is hidden. `trade_daily` closes each UTC day once; `agent_daily` is kept by a trigger.

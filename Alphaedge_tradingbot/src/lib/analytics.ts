@@ -11,6 +11,8 @@
 // streaks and drawdown are exact over the full sequence. Only the equity
 // curve is decimated, and decimation never touches the stats.
 
+import { utcDay } from './format';
+
 export type TradeRow = {
   id: string;
   createdAt: number;
@@ -169,15 +171,16 @@ export const ANALYTICS_TIERS = [0, 1, 2, 3, 4] as const;
 // ---------------------------------------------------------------------------
 // Daily P&L buckets for the /console calendar heatmap.
 //
-// One row per (IST trading day, tier, asset, side). The browser sums rows to
+// One row per (UTC trading day, tier, asset, side). The browser sums rows to
 // answer any filter combination (segment, symbol, side, date range) without a
 // round trip, so the payload is O(days x tiers x assets x sides) and stays a
 // few hundred KB even after a year, independent of trade count.
-// Days are IST calendar days: the desk, its clients and its reports run on IST.
+// Days are UTC calendar days, the same 00:00 UTC roll the engine uses for
+// quotas and profit locks, so a square equals one engine trading day.
 // ---------------------------------------------------------------------------
 
 export type DailyRow = [
-  day: string,      // YYYY-MM-DD in IST
+  day: string,      // YYYY-MM-DD in UTC
   level: number,    // 0 legacy, 1..4
   asset: string,
   side: string,
@@ -187,14 +190,11 @@ export type DailyRow = [
   volume: number,   // size x entry price
 ];
 
-const IST_MS = 330 * 60_000;
-export const istDay = (ms: number): string => new Date(ms + IST_MS).toISOString().slice(0, 10);
-
 class DailyAcc {
   private m = new Map<string, DailyRow>();
 
   push(t: TradeRow): void {
-    const day = istDay(t.createdAt);
+    const day = utcDay(t.createdAt);
     const k = `${day}|${t.level}|${t.asset}|${t.side}`;
     let r = this.m.get(k);
     if (!r) { r = [day, t.level, t.asset, t.side, 0, 0, 0, 0]; this.m.set(k, r); }

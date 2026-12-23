@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Link from 'next/link';
 import ThemeToggle from '../ThemeToggle';
 import Chart from './Chart';
+import { fmtTime, utcStamp } from '@/lib/format';
 import type { Scope, Snapshot } from '@/lib/admin/metrics';
 
 const TABS = [['overview', 'Overview'], ['clients', 'Clients and money'], ['agents', 'Agents'], ['tokens', 'Tokens and cost'], ['operations', 'Operations']] as const;
@@ -27,10 +28,8 @@ const spend = (t: { cost: number; runs: number; unpriced: number }) =>
 const axisMoney = (n: number) => `${minus(n)}$${n % 1 ? num(n, 2) : compact(Math.abs(n))}`;
 const pct = (n: number | null, dp = 1) => (n === null ? '–' : `${minus(n)}${num(n, dp)}%`);
 const secs = (ms: number | null) => (ms === null ? '–' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
-const IST = { timeZone: 'Asia/Kolkata' } as const;
-const date = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { ...IST, day: 'numeric', month: 'short' });
+const date = (ms: number) => new Date(ms).toLocaleDateString('en-IN', { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const dayLabel = (d: string) => date(Date.parse(`${d}T06:00:00Z`));
-const stamp = (ms: number) => new Date(ms).toLocaleString('en-IN', { ...IST, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const ago = (ms: number | null, now: number) => {
   if (!ms) return 'Never';
   const m = Math.max(0, Math.floor((now - ms) / 60_000));
@@ -78,7 +77,7 @@ function MoneyKpis({ d }: { d: Snapshot }) {
       <Kpi label="Client payouts" value={money(t.payouts)} sub={`${money(t.payoutsMtd)} withdrawn this month`} />
       <Kpi label="Fees collected" value={money(t.feesPaid)} sub={`${money(t.feesPaidMtd)} this month`} />
       <Kpi label="Fees unpaid" value={money(t.due)} color={t.overdue > 0 ? 'var(--oxide)' : undefined} sub={t.overdue > 0 ? `${money(t.overdue)} is overdue` : 'None overdue'} />
-      <Kpi label="Next settlement" value={money(t.projectedFees)} sub={`Estimated new fees on ${stamp(d.money.nextCutoff)} IST`} />
+      <Kpi label="Next settlement" value={money(t.projectedFees)} sub={`Estimated new fees on ${fmtTime(d.money.nextCutoff)}`} />
       <Kpi label="AI cost this month" value={d.agents.mtd.runs ? spend(d.agents.mtd) : 'No data'}
         sub={d.agents.mtd.runs ? `${compact(d.agents.mtd.tokens)} tokens, ${plural(d.agents.mtd.runs, 'run')}${d.agents.mtd.unpriced ? `, ${num(d.agents.mtd.unpriced)} not priced` : ''}` : 'No agent has reported a run'} />
     </div>
@@ -117,7 +116,7 @@ function Overview({ d, go }: { d: Snapshot; go: (t: Tab) => void }) {
           ))}</ul>
         ) : <Empty>Nothing needs attention.</Empty>}
       </Card>
-      <div className="ap-grid"><AumChart d={d} /><WeekChart d={d} f="fees" title="Fees collected per week" note="Profit share paid to AlphaEdge, by week ending Friday." /></div>
+      <div className="ap-grid"><AumChart d={d} /><WeekChart d={d} f="fees" title="Fees collected per week" note="Profit share paid to AlphaEdge, by settlement week." /></div>
       <div className="ap-grid"><TokenChart d={d} /><PaperChart d={d} /></div>
     </>
   );
@@ -209,15 +208,15 @@ function Agents({ d }: { d: Snapshot }) {
           </Table>
         </Card>
         <Card title="Latest AI runs">
-          <Table cols={[['Time (IST)'], ['Agent'], ['Model'], ['Outcome'], ['Time taken', true], ['Tokens', true], ['Cost', true]]}>
+          <Table cols={[['Time (UTC)'], ['Agent'], ['Model'], ['Outcome'], ['Time taken', true], ['Tokens', true], ['Cost', true]]}>
             {a.recent.map(r => (
-              <tr key={r.id}><td>{stamp(r.startedAt)}</td><td>{a.agents.find(x => x.id === r.agentId)?.name ?? r.agentId}</td><td>{r.model}</td>
+              <tr key={r.id}><td>{utcStamp(r.startedAt)}</td><td>{a.agents.find(x => x.id === r.agentId)?.name ?? r.agentId}</td><td>{r.model}</td>
                 <td className="wrap"><State s={r.status} />{r.error && <small>{r.error}</small>}</td><td className="n">{secs(r.durationMs)}</td><td className="n">{num(r.tokens)}</td><td className="n">{cost(r.cost)}</td></tr>
             ))}
           </Table>
         </Card>
       </>}
-      <Card title="Trading engine by tier" note={`Rule-based, no AI model and no tokens. Simulated trades since ${stamp(t.startedAt)} IST${t.regime ? `. Risk mode: ${t.regime.mode}` : ''}.`}>
+      <Card title="Trading engine by tier" note={`Rule-based, no AI model and no tokens. Simulated trades since ${fmtTime(t.startedAt)}${t.regime ? `. Risk mode: ${t.regime.mode}` : ''}.`}>
         <Table cols={[['Tier'], ['State'], ['Equity', true], ...cols]}>
           {t.tiers.map(x => <tr key={x.level}><td>{x.label}</td><td><State s={x.state} /></td><td className="n">{money(x.equity)}</td>{trade(x)}</tr>)}
         </Table>
@@ -284,7 +283,7 @@ function Operations({ d }: { d: Snapshot }) {
           {o.jobs.map(j => (
             <tr key={j.id}>
               <td className="wrap">{j.label}{j.detail && <small>{j.detail}</small>}{j.state === 'failing' && <small style={{ color: 'var(--oxide)' }}>{j.lastError}</small>}
-                {j.state !== 'failing' && j.lastErrorAt && <small>Last failure {stamp(j.lastErrorAt)}: {j.lastError}</small>}</td>
+                {j.state !== 'failing' && j.lastErrorAt && <small>Last failure {fmtTime(j.lastErrorAt)}: {j.lastError}</small>}</td>
               <td><State s={j.state} /></td><td className="n">{ago(j.lastRunAt, d.generatedAt)}</td><td className="n">{secs(j.durationMs)}</td><td className="n">{num(j.runs)}</td><td className="n">{num(j.failures)}</td>
             </tr>
           ))}
@@ -305,8 +304,8 @@ function Operations({ d }: { d: Snapshot }) {
         </Card>
       </div>
       <Card title="Latest money operations" note="From the append-only audit log.">
-        {o.audit.length ? <Table cols={[['Time (IST)'], ['Action'], ['By']]}>
-          {o.audit.map(a => <tr key={a.id}><td>{stamp(a.at)}</td><td className="wrap">{a.action.replace(/[._]/g, ' ')}</td><td>{a.actor}</td></tr>)}
+        {o.audit.length ? <Table cols={[['Time (UTC)'], ['Action'], ['By']]}>
+          {o.audit.map(a => <tr key={a.id}><td>{utcStamp(a.at)}</td><td className="wrap">{a.action.replace(/[._]/g, ' ')}</td><td>{a.actor}</td></tr>)}
         </Table> : <Empty>No settlements, payments or waivers recorded yet.</Empty>}
       </Card>
       <p className="ap-empty">Release {o.release.commit ?? 'local build'}{o.release.message ? `: ${o.release.message}` : ''} ({o.release.env}{o.release.region ? `, ${o.release.region}` : ''})</p>
@@ -364,7 +363,7 @@ export default function AdminPortal({ email, signOut }: { email: string; signOut
             <span className="f-brand-mark" aria-hidden="true">A</span>
             <div style={{ minWidth: 0 }}>
               <h1 className="ap-title">AlphaEdge Admin</h1>
-              <div className="ap-sub">{shown ? `Updated ${stamp(shown.generatedAt)} IST` : busy ? 'Loading' : 'Not loaded'}</div>
+              <div className="ap-sub">{shown ? `Updated ${fmtTime(shown.generatedAt)}` : busy ? 'Loading' : 'Not loaded'}</div>
             </div>
           </div>
           <div className="ap-tools">

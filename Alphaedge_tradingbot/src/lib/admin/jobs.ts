@@ -10,7 +10,8 @@ export const JOBS = {
   'engine-tick': { label: 'Trading engine tick', everyMin: 1, lateAfterMin: 6 },
   'wallet-sync': { label: 'Client wallet sync', everyMin: 5, lateAfterMin: 16 },
   'withdraw-enforcement': { label: 'Fee payment check and enforcement', everyMin: 60, lateAfterMin: 130 },
-  'weekly-settlement': { label: 'Weekly settlement (Friday 00:30 IST)', everyMin: 10_080, lateAfterMin: 10_200 },
+  // Lateness is judged against the settlement cutoff in metrics.ts instead.
+  'weekly-settlement': { label: 'Weekly settlement', everyMin: 10_080, lateAfterMin: 0 },
 } as const;
 export type JobId = keyof typeof JOBS;
 

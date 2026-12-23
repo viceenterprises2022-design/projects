@@ -480,7 +480,7 @@ export const agents = sqliteTable('agents', {
 export const agentRuns = sqliteTable('agent_runs', {
   id: text('id').primaryKey(),
   agentId: text('agent_id').notNull(),
-  day: text('day').notNull(), // IST
+  day: text('day').notNull(), // UTC
   model: text('model').notNull(),
   status: text('status').notNull(), // 'ok' | 'error'
   startedAt: integer('started_at').notNull(),
@@ -525,7 +525,7 @@ export const jobHealth = sqliteTable('job_health', {
 
 export const tradeDaily = sqliteTable('trade_daily', {
   epoch: integer('epoch').notNull(),
-  day: text('day').notNull(), // IST, closed days only
+  day: text('day').notNull(), // UTC, closed days only
   level: integer('level').notNull(),
   asset: text('asset').notNull(),
   n: integer('n').notNull(),

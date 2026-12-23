@@ -10,7 +10,7 @@ import {
 } from '@/db/schema';
 import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import {
-  crystallise, deposit, feeOf, floatToMicro, fromMicro, isTronTxHash, lastCompletedWeekIST, nextCutoffIST,
+  crystallise, deposit, feeOf, floatToMicro, fromMicro, isTronTxHash, lastCompletedWeek, nextCutoff,
   payOffVenue, payOnVenue, pctToBps, profitOf, projectedFee, toMicro, type WState,
 } from './engine';
 import { treasuryAddress, verifyUsdtTransfer } from './tron';
@@ -143,14 +143,14 @@ export async function opsForFlow(customerId: string, pctFallback: number, s: WSt
 }
 
 // ---------------------------------------------------------------------------
-// Weekly run (Friday 00:30 IST cron)
+// Weekly run (Friday 00:30 UTC cron)
 // ---------------------------------------------------------------------------
 
 export type WeeklyResult = { customerId: string; status: string; fee?: number; error?: string };
 
 export async function settleCustomerWeek(customerId: string, nowMs: number,
   deps: { sync: (id: string) => Promise<unknown>; withLock: <T>(id: string, fn: () => Promise<T>) => Promise<T> }): Promise<WeeklyResult> {
-  const { start, end } = lastCompletedWeekIST(nowMs);
+  const { start, end } = lastCompletedWeek(nowMs);
   const c = (await db.select().from(customers).where(eq(customers.id, customerId)).limit(1))[0];
   if (!c) throw new Error('Customer not found');
   if (c.isDemo) return { customerId, status: 'SKIPPED_DEMO' };
@@ -397,7 +397,7 @@ export async function withdrawDetail(customerId: string, nowMs = Date.now()) {
       projectedFee: balance === null ? null : U(projectedFee(balance, acct, bps)),
       lastSyncedAt: st[0]?.lastSyncedAt ?? null, lastError: st[0]?.lastError ?? null,
     },
-    nextCutoff: nextCutoffIST(nowMs),
+    nextCutoff: nextCutoff(nowMs),
     overdue: overdue.length > 0,
     lifetime: {
       profitCrystallised: U(profitCrystallised), feesInvoiced: U(feesInvoiced), feesPaid: U(feesPaid), feesWaived: U(feesWaived),
@@ -440,7 +440,7 @@ export async function withdrawBook(nowMs = Date.now()) {
       feesPaid: d.lifetime.feesPaid,
     });
   }
-  return { customers: out, treasury: treasuryAddress(), nextCutoff: nextCutoffIST(nowMs), graceDays: graceDays() };
+  return { customers: out, treasury: treasuryAddress(), nextCutoff: nextCutoff(nowMs), graceDays: graceDays() };
 }
 
 /**

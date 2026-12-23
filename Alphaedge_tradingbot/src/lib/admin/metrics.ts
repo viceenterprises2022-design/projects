@@ -12,9 +12,9 @@ import {
   regimeState, simulatorTrades, tradeDaily, tradeDailyState, users, weeklySettlements, withdrawAccounts, withdrawAudit, withdrawLedger,
 } from '@/db/schema';
 import { and, desc, eq, gte, inArray, lt, or, sql } from 'drizzle-orm';
-import { istDay } from '@/lib/analytics';
+import { utcDay } from '@/lib/format';
 import { ENGINE_ASSETS, ENGINE_PARAMS, getDemoAccount, lastQuotaReset, LEVEL_IDS, LEVELS } from '@/lib/engine';
-import { floatToMicro, fromMicro, nextCutoffIST, pctToBps, profitOf, projectedFee } from '@/lib/withdraw/engine';
+import { FIRST_UTC_CUTOFF, floatToMicro, fromMicro, LAST_IST_CUTOFF, lastCompletedWeek, nextCutoff, pctToBps, profitOf, projectedFee } from '@/lib/withdraw/engine';
 import { OPEN } from '@/lib/withdraw/service';
 import { treasuryAddress } from '@/lib/withdraw/tron';
 import { JOBS, type JobId } from './jobs';
@@ -22,10 +22,15 @@ import { JOBS, type JobId } from './jobs';
 export type Scope = 'live' | 'demo';
 const DAY = 86_400_000;
 const MIN = 60_000;
-const IST = 330 * MIN;
+const WEEK = 7 * DAY;
 const U = fromMicro;
-export const istMidnight = (ms: number) => Math.floor((ms + IST) / DAY) * DAY - IST;
-const istMonthStart = (ms: number) => { const d = new Date(ms + IST); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - IST; };
+export const utcMidnight = (ms: number) => Math.floor(ms / DAY) * DAY;
+const utcMonthStart = (ms: number) => { const d = new Date(ms); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); };
+const cutoffsFrom = (first: number | null, last: number): number[] => {
+  const out: number[] = [];
+  for (let c = first; c !== null && c <= last; c = nextCutoff(c)) out.push(c);
+  return out;
+};
 const WALLET_STALE_MS = 30 * MIN;
 const PAYMENT_KINDS = ['payment_trc20', 'payment_venue'];
 
@@ -46,7 +51,7 @@ export async function moneyMetrics(scope: Scope, now: number) {
   const rows = scope === 'demo' ? list.filter(c => c.status !== 'closed') : list;
   const ids = rows.map(r => r.id);
 
-  const monthStart = istMonthStart(now);
+  const monthStart = utcMonthStart(now);
   const chartFrom = now - 400 * DAY;
   const [ledger, settlements, weekly] = ids.length ? await Promise.all([
     db.select({
@@ -65,11 +70,14 @@ export async function moneyMetrics(scope: Scope, now: number) {
       // Unpaid invoices count however old they are; the window only bounds the chart.
       or(gte(weeklySettlements.periodEnd, chartFrom), inArray(weeklySettlements.status, [...OPEN]))))
       .orderBy(weeklySettlements.periodEnd),
-    // Weeks run Friday to Friday IST, the same boundary the invoices use. A
-    // weekly settlement is stamped exactly at its cutoff, so step back 1 ms to
-    // file it under the week it closes.
+    // `week` is the cutoff that ends the settlement week, on the calendar in
+    // withdraw/engine.ts including its one-off longer week. A settlement is
+    // stamped exactly at its cutoff and belongs to the week it closes.
     db.select({
-      week: sql<number>`cast((${withdrawLedger.occurredAt} - 1 + ${IST} - ${DAY}) / ${7 * DAY} as integer)`.as('week'),
+      week: sql<number>`case
+        when ${withdrawLedger.occurredAt} > ${FIRST_UTC_CUTOFF} then ${FIRST_UTC_CUTOFF} + cast((${withdrawLedger.occurredAt} - ${FIRST_UTC_CUTOFF} + ${WEEK - 1}) / ${WEEK} as integer) * ${WEEK}
+        when ${withdrawLedger.occurredAt} > ${LAST_IST_CUTOFF} then ${FIRST_UTC_CUTOFF}
+        else ${LAST_IST_CUTOFF} - cast((${LAST_IST_CUTOFF} - ${withdrawLedger.occurredAt}) / ${WEEK} as integer) * ${WEEK} end`.as('week'),
       payouts: sql<number>`sum(case when ${withdrawLedger.kind} = 'withdrawal' then ${withdrawLedger.amountMicro} else 0 end)`,
       profit: sql<number>`sum(case when ${withdrawLedger.kind} in ('weekly', 'withdrawal') then max(coalesce(${withdrawLedger.profitMicro}, 0), 0) else 0 end)`,
       fees: sql<number>`sum(case when ${withdrawLedger.kind} in ('payment_trc20', 'payment_venue') then ${withdrawLedger.outstandingBeforeMicro} - ${withdrawLedger.outstandingAfterMicro} else 0 end)`,
@@ -148,18 +156,14 @@ export async function moneyMetrics(scope: Scope, now: number) {
       topClientPct: aumNow > 0 ? (top / aumNow) * 100 : null,
       inProfit: current.filter(c => c.profit > 0).length,
     },
-    nextCutoff: nextCutoffIST(now),
+    nextCutoff: nextCutoff(now),
     aumSeries,
     // Every week from the first to the current one, so a quiet week reads as
     // zero instead of vanishing from the axis.
-    weeks: weekly.length ? Array.from({ length: Math.floor((now + IST - DAY) / (7 * DAY)) - Number(weekly[0].week) + 1 }, (_, i) => {
-      const week = Number(weekly[0].week) + i;
-      const w = weekly.find(x => Number(x.week) === week);
-      return {
-        t: week * 7 * DAY + DAY - IST + 7 * DAY, // the cutoff that ends the week
-        payouts: U(Number(w?.payouts ?? 0)), profit: U(Number(w?.profit ?? 0)), fees: U(Number(w?.fees ?? 0)),
-      };
-    }) : [],
+    weeks: cutoffsFrom(weekly.length ? Number(weekly[0].week) : null, nextCutoff(now)).map(t => {
+      const w = weekly.find(x => Number(x.week) === t);
+      return { t, payouts: U(Number(w?.payouts ?? 0)), profit: U(Number(w?.profit ?? 0)), fees: U(Number(w?.fees ?? 0)) };
+    }),
     book: clients.map(c => ({
       ...c, balance: c.balance === null ? null : U(c.balance), deposited: U(c.deposited), profit: U(c.profit), openProfit: U(c.openProfit),
       payouts: U(c.payouts), feesPaid: U(c.feesPaid), due: U(c.due), overdue: U(c.overdue), projectedFee: U(c.projectedFee),
@@ -172,8 +176,8 @@ export async function moneyMetrics(scope: Scope, now: number) {
 // ---------------------------------------------------------------------------
 
 export async function agentMetrics(now: number) {
-  const today = istDay(now);
-  const from = istDay(now - 29 * DAY);
+  const today = utcDay(now);
+  const from = utcDay(now - 29 * DAY);
   const month = today.slice(0, 7);
   const [registry, daily, recent] = await Promise.all([
     db.select().from(agents).orderBy(agents.name),
@@ -199,7 +203,7 @@ export async function agentMetrics(now: number) {
   };
   const last30 = daily.filter(r => r.day >= from);
   const series = Array.from({ length: 30 }, (_, i) => {
-    const day = istDay(now - (29 - i) * DAY);
+    const day = utcDay(now - (29 - i) * DAY);
     const t = total(last30.filter(r => r.day === day));
     return { day, tokens: t.tokens, cost: t.cost, runs: t.runs, errors: t.errors, unpriced: t.unpriced };
   });
@@ -237,7 +241,7 @@ export async function agentMetrics(now: number) {
 // ---------------------------------------------------------------------------
 
 type TradeAgg = { day: string; level: number; asset: string; n: number; wins: number; grossWin: number; grossLoss: number };
-const tradeDay = sql<string>`date((${simulatorTrades.createdAt} + ${IST}) / 1000, 'unixepoch')`;
+const tradeDay = sql<string>`date(${simulatorTrades.createdAt} / 1000, 'unixepoch')`;
 
 const aggregateTrades = (from: number, to: number): Promise<TradeAgg[]> => db.select({
   day: tradeDay.as('day'), level: simulatorTrades.level, asset: simulatorTrades.asset,
@@ -256,7 +260,7 @@ const aggregateTrades = (from: number, to: number): Promise<TradeAgg[]> => db.se
 export async function tradeRollup(now: number) {
   const acct = await getDemoAccount();
   const epoch = acct.startedAt;
-  const boundary = istMidnight(now - 10 * MIN);
+  const boundary = utcMidnight(now - 10 * MIN);
   const st = await db.select().from(tradeDailyState).where(eq(tradeDailyState.epoch, epoch)).limit(1);
   const closedUntil = st[0]?.closedUntil ?? epoch;
   if (boundary > closedUntil) {
@@ -288,7 +292,7 @@ export async function tradingMetrics(now: number) {
   const [{ startedAt, rows }, locks, assets, regime] = await Promise.all([
     tradeRollup(now), db.select().from(levelLocks), db.select().from(assetState), db.select().from(regimeState).limit(1),
   ]);
-  const today = istDay(now);
+  const today = utcDay(now);
   const stats = (l: TradeAgg[]) => {
     let n = 0, wins = 0, gw = 0, gl = 0;
     const byDay = new Map<string, number>();
@@ -360,6 +364,7 @@ export async function opsMetrics(now: number) {
     db.select().from(withdrawAudit).orderBy(desc(withdrawAudit.at)).limit(15),
     venuePing(),
   ]);
+  const lastCutoff = lastCompletedWeek(now).end;
   const role = (r: string) => Number(roles.find(x => x.role === r)?.n ?? 0);
   return {
     db: { ms: dbMs }, venue,
@@ -367,7 +372,8 @@ export async function opsMetrics(now: number) {
       const h = jobs.find(j => j.job === id);
       const j = JOBS[id];
       const state = !h ? 'waiting' as const
-        : now - h.lastRunAt > j.lateAfterMin * MIN ? 'late' as const
+        // Settlement weeks vary in length, so judge that job by its cutoff.
+        : (id === 'weekly-settlement' ? h.lastRunAt < lastCutoff && now - lastCutoff > 2 * 60 * MIN : now - h.lastRunAt > j.lateAfterMin * MIN) ? 'late' as const
           : h.lastErrorAt && h.lastErrorAt >= (h.lastOkAt ?? 0) ? 'failing' as const : 'healthy' as const;
       return {
         id, label: j.label, everyMin: j.everyMin, state, lastRunAt: h?.lastRunAt ?? null, lastOkAt: h?.lastOkAt ?? null,

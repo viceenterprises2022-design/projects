@@ -11,7 +11,7 @@ import {
   customers, customerRateChanges, customerState, withdrawAccounts, weeklySettlements, withdrawLedger, feePayments,
 } from '@/db/schema';
 import { and, desc, eq } from 'drizzle-orm';
-import { crystallise, isCutoff, lastCompletedWeekIST, MICRO, payOffVenue, type WState } from './engine';
+import { crystallise, isCutoff, lastCompletedWeek, MICRO, payOffVenue, type WState } from './engine';
 
 export const DEMO_EMAIL = 'corporate-demo@alphaedgeai.io';
 const DEMO_WALLET = '0x00000000000000000000000000000000a1e0de30';
@@ -55,8 +55,11 @@ export async function seedWithdrawDemo(nowMs = Date.now()): Promise<boolean> {
   // they can never be mistaken for, or collide with, a real Tron tx hash.
   const build = id.slice(-8);
   const demoHash = (n: number) => `demo${build}${String(n).padStart(4, '0')}`.padEnd(64, '0');
-  const { end: lastEnd } = lastCompletedWeekIST(nowMs);
-  const firstStart = lastEnd - WEEKS * 7 * DAY;
+  // Walk back through the real calendar: weeks are not all the same length
+  // across the move to UTC cutoffs.
+  const periods = [lastCompletedWeek(nowMs)];
+  while (periods.length < WEEKS) periods.unshift(lastCompletedWeek(periods[0].start));
+  const firstStart = periods[0].start;
   const onboardedAt = firstStart;
   const ops: any[] = [];
   const ledger = (v: Partial<typeof withdrawLedger.$inferInsert> & { kind: string; ref: string; before: WState; after: WState; occurredAt: number }) => {
@@ -82,8 +85,7 @@ export async function seedWithdrawDemo(nowMs = Date.now()): Promise<boolean> {
 
   let balance = CAPITAL;
   for (let w = 0; w < WEEKS; w++) {
-    const start = firstStart + w * 7 * DAY;
-    const end = start + 7 * DAY;
+    const { start, end } = periods[w];
     let withdrawalFee = 0;
 
     // Week 5: the client withdraws 2,000 mid-week; profit settles first.

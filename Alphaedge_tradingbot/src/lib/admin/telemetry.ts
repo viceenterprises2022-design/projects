@@ -4,7 +4,7 @@
 
 import { db } from '@/db';
 import { agentRuns, agents } from '@/db/schema';
-import { istDay } from '@/lib/analytics';
+import { utcDay } from '@/lib/format';
 import { sql } from 'drizzle-orm';
 
 // USD per million tokens, from platform.claude.com/docs pricing (checked
@@ -88,7 +88,7 @@ export function parseRun(raw: unknown, now: number) {
   const a = (r.agent && typeof r.agent === 'object' ? r.agent : {}) as Record<string, unknown>;
   return {
     run: {
-      id: `${agentId}:${id}`, agentId, day: istDay(startedAt), model, status: r.status as 'ok' | 'error', startedAt,
+      id: `${agentId}:${id}`, agentId, day: utcDay(startedAt), model, status: r.status as 'ok' | 'error', startedAt,
       durationMs: count(r.durationMs, 'durationMs', 7 * 86_400_000),
       inputTokens: t.input, outputTokens: t.output, cacheReadTokens: t.cacheRead, cacheWriteTokens: t.cacheWrite + t.cacheWrite1h,
       costMicro: cost, error: r.status === 'error' ? (str(r.error, 'error', 500) ?? 'No reason given') : null, createdAt: now,

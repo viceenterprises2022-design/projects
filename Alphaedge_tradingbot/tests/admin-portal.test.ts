@@ -115,7 +115,7 @@ test('malformed runs are refused', () => {
 
 test('trade rollup equals a direct scan, before and after midnight, and survives a reset', async () => {
   const { db } = dbm;
-  const mid = m.istMidnight(Date.now());
+  const mid = m.utcMidnight(Date.now());
   await m.tradeRollup(Date.now()); // creates the demo account row
   await db.update(s.demoAccount).set({ startedAt: mid - 3 * DAY + 5000 });
   let i = 0;
@@ -265,4 +265,32 @@ test('a database already on 0028 still gets the portal tables', async () => {
   await assert.rejects(() => client.execute('select 1 from agents'));
   await migrate(old, { migrationsFolder: 'drizzle' });
   for (const t of ['agents', 'agent_runs', 'agent_daily', 'job_health', 'trade_daily', 'trade_daily_state']) await client.execute(`select 1 from ${t}`);
+});
+
+test('weekly charts follow the settlement calendar across the move to UTC', async () => {
+  const { db } = dbm;
+  const e = await import('../src/lib/withdraw/engine');
+  const { LAST_IST_CUTOFF: L, FIRST_UTC_CUTOFF: F } = e;
+  const c = await cust.createCustomer({ name: 'Calendar', email: 'cal@x.io', walletAddress: '0x' + 'c'.repeat(40), profitSharePct: 10 }, 'o');
+  const now = F + 9 * DAY;
+  // The ledger is append-only, so measure what these rows add.
+  const before = new Map((await m.moneyMetrics('live', now)).weeks.map(x => [x.t, x.payouts]));
+  // One dollar amount per instant, so each lands in an identifiable week.
+  const at: [number, number][] = [[L - 7 * DAY, 1], [L - 1, 2], [L, 4], [L + 1, 8], [F - 1, 16], [F, 32], [F + 1, 64], [F + 7 * DAY, 128], [F + 7 * DAY + 1, 256]];
+  await db.insert(s.withdrawLedger).values(at.map(([occurredAt, usd], i) => ({
+    id: `cal${i}`, customerId: c.id, kind: 'withdrawal', amountMicro: usd * 1e6, ref: `cal${i}`, occurredAt, createdAt: occurredAt, createdBy: 'test',
+    capitalBeforeMicro: 0, capitalAfterMicro: 0, outstandingBeforeMicro: 0, outstandingAfterMicro: 0 })));
+  const w = (await m.moneyMetrics('live', now)).weeks;
+  assert.deepEqual(w.map(x => [x.t, x.payouts - (before.get(x.t) ?? 0)]), [[L - 7 * DAY, 1], [L, 6], [F, 56], [F + 7 * DAY, 192], [F + 14 * DAY, 256]]);
+  assert.ok(w.every(x => e.isCutoff(x.t)));
+});
+
+test('the one-off longer week does not raise a false settlement alert', async () => {
+  const { db } = dbm;
+  const { LAST_IST_CUTOFF: L, FIRST_UTC_CUTOFF: F } = await import('../src/lib/withdraw/engine');
+  await db.insert(s.jobHealth).values({ job: 'weekly-settlement', lastRunAt: L + 1_800_000, lastOkAt: L + 1_800_000 });
+  const state = async (now: number) => (await m.opsMetrics(now)).jobs.find(j => j.id === 'weekly-settlement')!.state;
+  assert.equal(await state(F - 60_000), 'healthy');
+  assert.equal(await state(F + 3_600_000), 'healthy');
+  assert.equal(await state(F + 3 * 3_600_000), 'late');
 });

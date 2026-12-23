@@ -5,7 +5,7 @@ import Link from 'next/link';
 import ThemeToggle from '../../ThemeToggle';
 import StatCard from '../StatCard';
 import PnlCalendar, { type DailyRow } from '../../console/PnlCalendar';
-import { fmtUsd, fmtSigned, fmtUsdC, fmtSignedC, fmtPctC, pct, int, fmtPf, pfOk } from '@/lib/format';
+import { fmtUsd, fmtSigned, fmtUsdC, fmtSignedC, fmtPctC, pct, int, fmtPf, pfOk, utcClock, utcStamp } from '@/lib/format';
 
 // Strategy analytics, visible to every approved viewer. ONE fetch on load.
 // The server streams every trade in the demo window through an exact
@@ -166,7 +166,7 @@ export default function AnalyticsClient({ isOwner = false }: { isOwner?: boolean
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            {loadedAt && <span className="f-kicker">SNAPSHOT {loadedAt.toLocaleTimeString(undefined, { hour12: false })}</span>}
+            {loadedAt && <span className="f-kicker">SNAPSHOT {utcClock(loadedAt.getTime())} UTC</span>}
             <button className="f-btn" style={{ padding: '7px 14px', fontSize: 10 }} onClick={load} disabled={loading}>
               {loading ? 'LOADING…' : 'REFRESH'}
             </button>
@@ -248,7 +248,7 @@ export default function AnalyticsClient({ isOwner = false }: { isOwner?: boolean
                       borderRadius: 10, padding: '8px 11px', backdropFilter: 'blur(6px)',
                     }}>
                       <div className="f-kicker" style={{ fontSize: 8 }}>
-                        {t ? new Date(t.createdAt).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'START OF WINDOW'}
+                        {t ? `${utcStamp(t.createdAt)} UTC` : 'START OF WINDOW'}
                       </div>
                       <div className={`f-mono ${cum >= 0 ? 'f-pos' : 'f-neg'}`}
                         style={{ fontSize: 16, fontWeight: 700, marginTop: 3, fontVariantNumeric: 'tabular-nums' }}>
