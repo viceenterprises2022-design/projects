@@ -165,7 +165,7 @@ function Statement({ d, owner, onChange }: { d: Detail; owner: boolean; onChange
                 <Row k={`AlphaEdge share · ${c.profitSharePct}%`} v={usdt(fee)} color="var(--gold)" />
                 <Row k={owner ? 'Client keeps' : 'You keep'} v={usdt(keep)} color="var(--violet)" />
                 <div className="f-mono f-faint" style={{ fontSize: 10, marginTop: 10 }}>
-                  Billed every {settlementLabel(now)}. A losing week costs nothing, and recovering a loss is never charged.
+                  Billed weekly. This week closes {settlementLabel(now)}. A losing week costs nothing, and recovering a loss is never charged.
                   Withdrawing mid-week settles profit first at the same rate.
                 </div>
               </>
@@ -490,7 +490,7 @@ export default function WithdrawClient() {
           </>
         ) : role === 'owner' && book ? (
           <>
-            <Header title="Withdraw desk" sub={`WEEKLY PROFIT SHARE · USDT TRC20 · SETTLES ${settlementLabel(Date.now()).toUpperCase()}`}
+            <Header title="Withdraw desk" sub={`WEEKLY PROFIT SHARE · USDT TRC20 · NEXT CLOSE ${settlementLabel(Date.now()).toUpperCase()}`}
               right={<><Link href="/demo" className="f-btn" style={{ padding: '7px 14px', fontSize: 10, textDecoration: 'none' }}>← COCKPIT</Link></>} />
             {error && <Msg tone="err" text={error} />}
             <Desk book={book} open={openClient} reload={loadBook} />
