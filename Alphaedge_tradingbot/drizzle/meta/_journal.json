@@ -190,6 +190,13 @@
       "when": 1797918000000,
       "tag": "0026_level_release",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1798026800000,
+      "tag": "0028_goldpro_2500_reset",
+      "breakpoints": true
     }
   ]
 }
